@@ -21,6 +21,15 @@ function refusalSentence(err: unknown): string {
       return i18nT('pages.chat.projectHooksNotice.err_write')
     case 'project_hooks_consent_invalid_body':
       return i18nT('pages.chat.projectHooksNotice.err_folder')
+    case 'project_hooks_config_changed':
+      // The config's bytes changed between the card being shown and the click. A reload
+      // would re-render the SAME stale card; the fresh card comes from a new session, so
+      // say to start a new chat in this folder, not to reload.
+      return i18nT('pages.chat.projectHooksNotice.err_changed')
+    case 'project_hooks_config_blocked':
+      // The config cannot be vouched for at all (too many files, oversize, unreadable);
+      // no yes can cover it. The gateway's reason rides under Details.
+      return i18nT('pages.chat.projectHooksNotice.err_blocked')
     default:
       return i18nT('pages.chat.projectHooksNotice.err_other')
   }
@@ -43,6 +52,21 @@ export default memo(function ProjectHooksNotice({
   useLanguageGeneration()
   const meta = message.meta as ProjectHooksMeta
   const folder = String(meta.project_hooks_folder)
+  // Which part of the folder's one choice this card reads back: the opencode / MiMo
+  // project-config row sets `harness`; a KAS folder-hooks row leaves it unset (`kas`).
+  const tier = meta.project_hooks_tier === 'harness' ? 'harness' : undefined
+  // The tier this card writes on Turn on, so the owner's yes records ONLY the fingerprint
+  // of the code this card showed (harness project config vs KAS folder hooks), never both.
+  const cardTier: 'kas' | 'harness' = meta.project_hooks_tier === 'harness' ? 'harness' : 'kas'
+  // The one backend a harness row speaks for, so the read-back reports that backend's
+  // state when a folder holds both opencode and MiMo.
+  const backend = typeof meta.project_hooks_backend === 'string' ? meta.project_hooks_backend : undefined
+  // The digest of the config this card is showing, carried back on Turn on so a mid-air
+  // edit re-asks instead of being approved unseen.
+  const digest = typeof meta.project_hooks_digest === 'string' ? meta.project_hooks_digest : undefined
+  // Non-empty when the config cannot be vouched for at all: no yes can cover it, so the
+  // card shows the reason (in its text) and omits the Turn-on action entirely.
+  const blocked = typeof meta.project_hooks_blocked === 'string' && meta.project_hooks_blocked !== ''
   const startedOn = meta.project_hooks !== 'off'
   const commands = projectHookCommands(meta)
   const savedText = typeof meta.project_hooks_saved_text === 'string' ? meta.project_hooks_saved_text : ''
@@ -64,7 +88,7 @@ export default memo(function ProjectHooksNotice({
   const readBack = useCallback(async () => {
     const mine = ++seq.current
     try {
-      const now = await api.getProjectHooksConsent(folder)
+      const now = await api.getProjectHooksConsent(folder, tier, backend)
       if (mine !== seq.current) return
       setIsOn(now.enabled === true)
       setReadError(null)
@@ -73,7 +97,7 @@ export default memo(function ProjectHooksNotice({
       // Unread: the card keeps what it last knew, and says it could not check.
       setReadError({ report: reportForError(err) })
     }
-  }, [folder])
+  }, [folder, tier, backend])
   useEffect(() => {
     void readBack()
   }, [readBack])
@@ -82,7 +106,15 @@ export default memo(function ProjectHooksNotice({
     setState('saving')
     setError(null)
     try {
-      await api.setProjectHooksConsent(folder, enable)
+      // Every card sends its own tier. A harness card also names its backend and, when
+      // turning ON, the config digest its row showed (as a one-entry `prints` map, the
+      // shape the sibling Claude card shares); a Turn off needs no mid-air check.
+      const opts: { prints?: Record<string, string>; backend?: string } = {}
+      if (cardTier === 'harness' && backend) {
+        opts.backend = backend
+        if (enable && digest) opts.prints = { [backend]: digest }
+      }
+      await api.setProjectHooksConsent(folder, enable, cardTier, opts)
       setIsOn(enable)
       setState('saved')
       void readBack()
@@ -104,22 +136,24 @@ export default memo(function ProjectHooksNotice({
         // other state once a save flipped it, its original text otherwise.
         content={isOn !== startedOn && savedText ? savedText : message.content}
         action={
-          <span className="flex items-center gap-2">
-            <button
-              type="button"
-              data-testid="project-hooks-notice-toggle"
-              disabled={state === 'saving'}
-              className="whitespace-nowrap underline underline-offset-2 hover:text-text focus-visible:text-text"
-              onClick={onClick}
-            >
-              {i18nT(enable ? 'pages.webhooksPage.turn_on' : 'pages.webhooksPage.turn_off')}
-            </button>
-            {state === 'saved' && (
-              <span data-testid="project-hooks-notice-saved" role="status" className="text-muted">
-                {i18nT('pages.overview.agentCfgTab.saved')}
-              </span>
-            )}
-          </span>
+          blocked ? undefined : (
+            <span className="flex items-center gap-2">
+              <button
+                type="button"
+                data-testid="project-hooks-notice-toggle"
+                disabled={state === 'saving'}
+                className="whitespace-nowrap underline underline-offset-2 hover:text-text focus-visible:text-text"
+                onClick={onClick}
+              >
+                {i18nT(enable ? 'pages.webhooksPage.turn_on' : 'pages.webhooksPage.turn_off')}
+              </button>
+              {state === 'saved' && (
+                <span data-testid="project-hooks-notice-saved" role="status" className="text-muted">
+                  {i18nT('pages.overview.agentCfgTab.saved')}
+                </span>
+              )}
+            </span>
+          )
         }
       />
       {commands.length > 0 && (

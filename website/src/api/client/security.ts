@@ -705,12 +705,31 @@ export function createSecurityEndpoints({ get, post, put, del, patch, j, jfetch:
       put('/api/security/safety-switches', { key, enabled }).then(j) as Promise<SafetySwitchesState>,
     /** The owner's per-folder choice to run a folder agent's own hooks on KAS.
      *  Owner only; the handler is the record's only dashboard writer. */
-    setProjectHooksConsent: (folder: string, enabled: boolean) =>
-      put('/api/project-hooks/consent', { folder, enabled }).then(j) as Promise<{ ok: boolean; enabled: boolean }>,
+    setProjectHooksConsent: (
+      folder: string,
+      enabled: boolean,
+      tier: 'kas' | 'harness' = 'kas',
+      /** The digests the card's row showed, so the yes covers only those bytes (the
+       *  gateway refuses a mismatch, 409). A harness Turn on names its one
+       *  ``{backend: configDigest}`` entry; ``backend`` says which backend the card is
+       *  for. Shape shared with the sibling Claude settings card. */
+      opts: { prints?: Record<string, string>; backend?: string } = {},
+    ) =>
+      put('/api/project-hooks/consent', {
+        folder,
+        enabled,
+        tier,
+        ...(opts.prints ? { prints: opts.prints } : {}),
+        ...(opts.backend ? { backend: opts.backend } : {}),
+      }).then(j) as Promise<{ ok: boolean; enabled: boolean }>,
     /** One folder's current project-hooks state, read-only and owner only: the
      *  owner's Crew choice (`unset` when none) and whether the hooks run now. */
-    getProjectHooksConsent: (folder: string) =>
-      get(`/api/project-hooks/consent?folder=${encodeURIComponent(folder)}`).then(j) as Promise<{
+    getProjectHooksConsent: (folder: string, tier?: 'kas' | 'harness', backend?: string) =>
+      get(
+        `/api/project-hooks/consent?folder=${encodeURIComponent(folder)}` +
+          (tier ? `&tier=${tier}` : '') +
+          (backend ? `&backend=${encodeURIComponent(backend)}` : ''),
+      ).then(j) as Promise<{
         state: 'on' | 'off' | 'unset'
         enabled: boolean
       }>,
