@@ -9,7 +9,12 @@ import logging
 from aiohttp import web
 
 from kiro_crew.dashboard.body_numbers import body_int
-from kiro_crew.dashboard.chat_delivery import is_retracted_steer_row, queued_text_for_display
+from kiro_crew.dashboard.chat_delivery import (
+    COMMANDS_OFF_META_KEY,
+    EXPANSIONS_OFF_META_KEY,
+    is_retracted_steer_row,
+    queued_text_for_display,
+)
 from kiro_crew.dashboard.chat_persistence import save_slot_off_loop
 from kiro_crew.dashboard.chat_runner import (
     RegenerateTarget,
@@ -373,6 +378,14 @@ async def api_chat_slot_regenerate(request: web.Request) -> web.Response:
             (msgs[u_idx].get("meta") or {}).get(key) is True
             for key in (HUMAN_TURN_META_KEY, PERSON_REQUEST_META_KEY)
         )
+        # A row whose first run had commands or mentions off reruns the same way: the
+        # mark is what a session reopened from History still holds (a local grant's).
+        for _off, _kwarg in (
+            (COMMANDS_OFF_META_KEY, "_commands_off"),
+            (EXPANSIONS_OFF_META_KEY, "_expansions_off"),
+        ):
+            if (msgs[u_idx].get("meta") or {}).get(_off) is True:
+                _regen_kwargs[_kwarg] = True
         # A hold a restart restored into this idle slot is owed to this turn.
         # Regenerate writes no row of its own, so the notes land after the reply it
         # replaces, above the new one, and stay when the swap retires that reply:
