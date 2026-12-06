@@ -55,6 +55,7 @@ from kiro_crew.sandbox_leaves import (
 from kiro_crew.sandbox_plan import scrub_prefixes as _agent_scrub_prefixes
 from kiro_crew.sandbox_seals import (
     SandboxCeilingUnsealable,
+    _configured_kiro_hooks_dirs,
     _materialize_kiro_hooks_dirs,
     _materialize_kiro_mcp_registry,
     _materialize_mate_ledger,
@@ -519,8 +520,22 @@ def _live_plan_host(request: sandbox_plan.SandboxRequest) -> sandbox_plan.PlanHo
         *app_manifest_targets(home),
     )
     kiro_agents_targets = tuple(dict.fromkeys(kiro_cli_targets))
+    # The configured hooks folder sits in the person's own folders, so it rides the
+    # project files' field: sealed after any operator write exception that holds it,
+    # never refusing that exception.
+    configured_hooks = tuple(
+        dict.fromkeys(
+            spelling
+            for folder in _configured_kiro_hooks_dirs()
+            for spelling in (folder, os.path.realpath(folder))
+        )
+    )
     project_targets = tuple(
-        t for t in project_mcp_targets(request.project_folder) if t not in kiro_cli_targets
+        dict.fromkeys(
+            t
+            for t in (*project_mcp_targets(request.project_folder), *configured_hooks)
+            if t not in kiro_cli_targets
+        )
     )
     # A project file's guards are only the entries that exist. A Seatbelt deny on an
     # absent ``.kiro`` would stop the agent creating its project's ``.kiro`` folder.
@@ -955,6 +970,10 @@ def _build_seatbelt_profile(
     Plans the spawn (:func:`_spawn_plan`) and renders the plan with
     :func:`kiro_crew.sandbox_seatbelt.render_seatbelt_profile`.
     """
+    # An absent hooks folder, and its absent parents, are made first, as for the
+    # namespace launcher: a parent the profile can name gets a literal deny, while an
+    # absent one could be planted as a link to a folder the agent chose.
+    _materialize_kiro_hooks_dirs()
     return sandbox_seatbelt.render_seatbelt_profile(
         _spawn_plan(
             sandbox_plan.BACKEND_SEATBELT,

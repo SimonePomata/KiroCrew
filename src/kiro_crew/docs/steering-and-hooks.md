@@ -690,7 +690,8 @@ format, not a spec value, and is rejected.
 The hooks directory is yours, not the agent's. An agent's file tools are refused
 there, and in the sandbox the directory is read-only, like `~/.kiro/agents`, so an
 agent cannot delete, edit or add a hook. That covers `~/.kiro/hooks` and the
-`KIRO_HOME/hooks` kiro-cli reads.
+`KIRO_HOME/hooks` kiro-cli reads, and the folder `agent.kiro_hooks_dir` names when
+Kiro Crew reads your hooks from there.
 Agents still read the files. You edit them as before, outside a chat. A hook
 script runs in the sandbox too, so one that writes a file of its own (a log,
 a state file) must write it somewhere else.
