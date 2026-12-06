@@ -1,0 +1,2 @@
++4
+A stream window reads its control codes together with its look-behind, and a window after a look-behind that ends in a code gets those readings too.

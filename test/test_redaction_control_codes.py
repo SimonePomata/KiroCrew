@@ -6,11 +6,13 @@ terminal, a renderer that knows only the marked seven-bit codes, and a page. A v
 found that way is replaced together with the codes inside it; the codes around it and
 every other byte stay as written.
 
-That is the plan of a whole text. A stream's windows get no such reading.
+A stream reads each of its windows the same way and holds back what those readings
+still read as a value's start, so it masks what the whole text masks.
 """
 
 from __future__ import annotations
 
+import base64
 import random
 import sys
 
@@ -404,49 +406,134 @@ def test_a_character_outside_ascii_ends_a_code_and_is_text(text: str, shown: str
     assert _parser_shows(text) == shown
 
 
-def test_a_stream_window_gets_no_control_reading(monkeypatch) -> None:
-    # A stream reads its windows as written and without default-ignorable characters
-    # only, wherever its chunks end and whichever of its methods redacts.
-    readings: list[str] = []
-    real = redaction_module._control_reading
+_READERS = (
+    terminal_safe.TERMINAL_CODE_RE,
+    terminal_safe.MARKED_CODE_RE,
+    terminal_safe.CONTROL_RUN_RE,
+)
 
-    def counting(reader, text):
-        readings.append(text)
-        return real(reader, text)
 
-    monkeypatch.setattr(redaction_module, "_control_reading", counting)
-    text = f"{_PROSE}key {GITHUB[:14]}{ESC}[31m{GITHUB[14:]} done. {_PROSE}"
-    for at in range(len(text) + 1):
+_RELEASES = (None, StreamRedactor.release_at_boundary, StreamRedactor.release_sentence_end)
+
+
+def _streams_as_the_whole_text(text: str, value: str, splits: list[list[int]]) -> None:
+    """Fed at each split's starts, with each release after every feed or none, the stream
+    shows no piece of *value* and, with none, gives what the whole text gives."""
+    whole = redact(text)
+    assert not _shows(whole, value)
+    for release in _RELEASES:
+        for starts in splits:
+            stream = StreamRedactor()
+            out = ""
+            for start, end in zip(starts, starts[1:] + [len(text)]):
+                out += stream.feed(text[start:end])
+                out += release(stream) if release else ""
+            out += stream.flush()
+            # A released tail is read without what follows it, so only the value is pinned.
+            if release is None:
+                assert out == whole, starts
+            for reader in (None, *_READERS):
+                assert not _shows(reader.sub("", out) if reader else out, value), starts
+
+
+def _sized(text: str, sizes) -> list[list[int]]:
+    return [list(range(0, len(text), size)) for size in sizes]
+
+
+@pytest.mark.parametrize(
+    "code", [ESC + "[31m", "\x9b31m", "\x01"], ids=["seven-bit", "eight-bit", "control-character"]
+)
+def test_a_stream_masks_a_value_split_by_a_code_as_the_whole_text_does(code: str) -> None:
+    text = f"the key {GITHUB[:14]}{code}{GITHUB[14:]} done. {_PROSE}"
+    splits = [[0, at] for at in range(len(text) + 1)] + _sized(text, range(1, 9))
+    _streams_as_the_whole_text(text, GITHUB, splits)
+    # Coloured text with no credential still streams as it arrives.
+    coloured = f"{ESC}[31m{_PROSE}{ESC}[0m {_PROSE}{code}"
+    stream = StreamRedactor()
+    sent = stream.feed(coloured)
+    assert sent and coloured.startswith(sent)
+    assert sent + stream.flush() == coloured
+    # So does a picture of about 30,000 characters after a line of text, whole, in chunks,
+    # or in two feeds that end the first at or inside the picture's code.
+    sixels = "".join(map(chr, range(ord("?"), ord("~") + 1))) * 320
+    code = f"{ESC}Pq{sixels}{ESC}\\"
+    picture = f"Here it is:\n{code}\nafter the picture, more prose.\n{_PROSE}"
+    end = picture.index(code) + len(code)
+    for starts in ([0], _sized(picture, [4096])[0], [0, end], [0, end - 1]):
         stream = StreamRedactor()
-        stream.feed(text[:at])
-        stream.release_at_boundary()
-        stream.release_sentence_end()
-        stream.feed(text[at:])
-        stream.flush()
-    assert readings == []
-    # The whole text gets them again once the stream's call has returned.
-    assert not _shows(redact(text), GITHUB)
-    assert readings
+        out = "".join(stream.feed(picture[a:b]) for a, b in zip(starts, starts[1:] + [None]))
+        assert out + stream.flush() == picture, starts
 
 
-def test_every_stream_method_that_redacts_runs_as_a_stream_window() -> None:
-    seen: list[bool] = []
+@pytest.mark.parametrize(
+    "code",
+    [ESC + "[2 q", "\x9b31m", "\x01"],
+    ids=["seven-bit-with-a-blank", "eight-bit", "control-character"],
+)
+def test_a_stream_holds_the_code_in_front_of_a_value_with_it(code: str) -> None:
+    value = SAMPLE_SLACK_BOT_TOKEN
+    text = f"token {code}{value} done"
+    splits = [[0, at] for at in range(len(text) + 1)] + _sized(text, range(1, 9))
+    _streams_as_the_whole_text(text, value, splits)
+    # After a run with no blank longer than the stream's hold, which ends at the code.
+    before = "A" * 600 + "="
+    text = f"{before}{code}{value} done. {_PROSE}"
+    at = len(before)
+    splits = [[0, cut] for cut in range(at - 12, at + len(code) + len(value) + 1)]
+    _streams_as_the_whole_text(text, value, splits + _sized(text, (7, 64)))
+    # Inside a run with no blank, where the stream's floor commits inside or after the code.
+    before = "A" * 600 + ","
+    text = f"{before}{code}{value},{'B' * 600}"
+    at = len(before)
+    splits = [[0, at], [0, at + len(code)]]
+    _streams_as_the_whole_text(text, value, splits + _sized(text, [8]))
+    # A run dropped while it streams reads on through the codes inside it.
+    run = base64.b64encode(random.Random(5).randbytes(4500)).decode()
+    text = f"session_token={code.join(run[k : k + 200] for k in range(0, len(run), 200))} done."
+    stream = StreamRedactor()
+    out = "".join(stream.feed(text[k : k + 64]) for k in range(0, len(text), 64))
+    out += stream.flush()
+    assert out == redact(text) and not _shows(_READERS[0].sub("", out), run)
+    # So is one whose label the code splits, fed in two parts that end right after the first
+    # code past the value's 4 KiB hold.
+    text = f"session{code}{text[len('session') :]}"
+    end = text.index(code, 4096) + len(code)
+    _streams_as_the_whole_text(text, run, [[0, end]])
 
-    def recording(text: str) -> str:
-        seen.append(redaction_module._STREAM_WINDOW.get())
-        return text
 
-    stream = StreamRedactor(recording)
-    calls = (
-        lambda: stream.feed("plain words to send now, "),
-        lambda: stream.feed("Done.") + stream.release_sentence_end(),
-        lambda: stream.feed("and the last words") + stream.flush(),
-    )
-    for call, sent in zip(calls, ("plain words to send now, ", "Done.", "and the last words")):
-        del seen[:]
-        assert call() == sent
-        assert seen and all(seen), sent
-    assert not redaction_module._STREAM_WINDOW.get()
+@pytest.mark.parametrize(
+    "code",
+    ["\x90", ESC + "P", "\u200b" * 17000],
+    ids=["eight-bit-string-introducer", "seven-bit-string-introducer", "default-ignorable-run"],
+)
+def test_a_dropped_run_goes_on_after_a_stretch_read_past_inside_it(code: str) -> None:
+    run = base64.b64encode(random.Random(6).randbytes(4500)).decode()
+    text = f"session_token={run[:4500]}{code}{run[4500:]}\n{_PROSE}"
+    # In chunks, and in two feeds that end the first before, at the end of, or right after
+    # the stretch.
+    at = len("session_token=") + 4500
+    for starts in (_sized(text, [64])[0], [0, at], [0, at + len(code)], [0, at + len(code) + 1]):
+        stream = StreamRedactor()
+        out = "".join(stream.feed(text[a:b]) for a, b in zip(starts, starts[1:] + [None]))
+        out += stream.flush()
+        assert out == redact(text) and not _shows(_READERS[2].sub("", out), run), starts
+
+
+@pytest.mark.parametrize("payload", ["text", "binary"])
+def test_a_long_string_after_a_word_streams_with_a_bounded_hold(payload: str) -> None:
+    data = _PROSE.encode() * 200 if payload == "text" else random.Random(7).randbytes(15000)
+    run = base64.b64encode(data).decode()[:20000]
+    head, rest = f"copied{ESC}]52;c;", f"\x07 done.\n{_PROSE}"
+    text = head + run + rest
+    for size in (513, 4096):
+        stream, out, peak = StreamRedactor(), "", 0
+        for k in range(0, len(text), size):
+            out += stream.feed(text[k : k + size])
+            peak = max(peak, len(stream.held))
+        out += stream.flush()
+        # An encoded run of text is dropped past its own 4 KiB hold, and nothing else.
+        assert out.startswith(head) and out.endswith(rest) and peak <= 4096 + size, size
+        assert out == text if payload == "binary" else not _shows(out, run), size
 
 
 def test_a_reading_maps_its_view_back_onto_the_text() -> None:

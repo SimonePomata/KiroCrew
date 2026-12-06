@@ -155,13 +155,9 @@ _TOKEN_PARAM_EXEMPT_SUSPENDED: contextvars.ContextVar[bool] = contextvars.Contex
     "token_param_exempt_suspended", default=False
 )
 
-# Set while a stream redacts (``text_redaction.StreamRedactor``). The plan reads a
-# stream's windows as written and without default-ignorable characters only: the
-# control-code readings are for a whole text, and what a stream holds back is not
-# computed from them.
-_STREAM_WINDOW: contextvars.ContextVar[bool] = contextvars.ContextVar(
-    "credential_plan_stream_window", default=False
-)
+#: The readers of control codes: a terminal, a renderer that knows only the marked codes,
+#: and a page. The plan and a stream's hold (``compat.stream_read``) read with each.
+_CONTROL_READERS = (_TERMINAL_CODE_RE, _MARKED_CODE_RE, _CONTROL_RUN_RE)
 
 
 def _token_param_exempt_prefixes() -> tuple[str, ...]:
@@ -542,12 +538,12 @@ def _credential_redaction_plan(
     (:func:`_exempt_token_values`). Every span is positioned against the IMMUTABLE
     input and the string is rewritten exactly once at the end.
 
-    The text is read as written and, where it holds them, without what a reader does
-    not see: its default-ignorable characters, and its terminal control codes as each
-    of three readers takes them (:mod:`kiro_crew.terminal_safe`). A value found in one
-    of those readings is mapped back onto the input, so its span covers the characters
-    read past inside it and nothing outside it. A stream's window (``_STREAM_WINDOW``)
-    gets no control-code reading.
+    The text is read as written and, where it holds them, without what a reader does not see: its
+    default-ignorable characters, and its terminal control codes as each of three readers takes
+    them (:mod:`kiro_crew.terminal_safe`). A value found in one of those readings is mapped back
+    onto the input, so its span covers the characters read past inside it and nothing outside it.
+    A stream's window is read with its look-behind as one text, before its look-ahead; in a code
+    reading, only when the window holds a control character or the look-behind ends in its code.
 
     Unconditional on every surface EXCEPT inside an explicit
     ``redaction_switch.owner_view()`` scope, or an output seam opened while the
@@ -573,7 +569,7 @@ def _credential_redaction_plan(
     ignorable = not (text.isascii() and context.isascii() and ahead.isascii()) and bool(
         _IGNORABLE_RE.search(text) or _IGNORABLE_RE.search(context) or _IGNORABLE_RE.search(ahead)
     )
-    controls = not _STREAM_WINDOW.get() and _holds_control(text)
+    controls = _holds_control(text) or _holds_control(context)
     if not ignorable and not kept and not controls:
         return plan
     unavailable = [(0, len(text), REDACTION_UNAVAILABLE_TAG)]
@@ -600,15 +596,25 @@ def _credential_redaction_plan(
         # Control codes are read past as each reader takes them: a terminal, a renderer
         # that knows only the marked codes, and a page. A printable character can
         # belong to a control code for one reader and to the text for another.
-        seen = {text}
-        for reader in (_TERMINAL_CODE_RE, _MARKED_CODE_RE, _CONTROL_RUN_RE):
-            reading = _control_reading(reader, text)
-            if not reading.view or reading.view in seen:
+        # A stream's window is read between its context and look-ahead in the same reading.
+        seen = {(context, text)}
+        for reader in _CONTROL_READERS:
+            # A window with no control character reads differently only after a code that
+            # runs to the end of its look-behind.
+            if not (_holds_control(text) or compat._reads_to_end(reader, context)):
                 continue
-            seen.add(reading.view)
-            view_plan = compat.credential_plan(
-                reading.view, defer_token_param, token_param_prefixes
+            view_context, reading, view_armour_from = _control_view(
+                reader, context, text, armour_from
             )
+            if not reading.view or (view_context, reading.view) in seen:
+                continue
+            seen.add((view_context, reading.view))
+            with compat.look_behind(
+                view_context, reading.view, view_armour_from, reader.sub("", ahead)
+            ):
+                view_plan = compat.credential_plan(
+                    reading.view, defer_token_param, token_param_prefixes
+                )
             if view_plan[2].get(0) == REDACTION_UNAVAILABLE_RECORD:
                 return unavailable, view_plan[1], view_plan[2]
             # A reading that finds nothing adds nothing.
@@ -628,6 +634,24 @@ def _ignorable_view(context: str, text: str, armour_from: int) -> tuple[str, str
         at = max(0, len(context) + armour_from)
         armour_from = len(_IGNORABLE_RE.sub("", (context + text)[:at])) - len(view_context)
     return view_context, _IGNORABLE_RE.sub("", text), armour_from
+
+
+def _control_view(
+    reader: re.Pattern[str], context: str, text: str, armour_from: int
+) -> tuple[str, _ControlReading, int]:
+    """``(context, reading of text, armour_from)`` in *reader*'s reading of a look-behind
+    and *text* read as one text, so a code that starts in the look-behind is read whole.
+
+    ``armour_from`` moves as in :func:`_ignorable_view`.
+    """
+    whole, n = _control_reading(reader, context + text), len(context)
+    k = bisect.bisect_left(range(len(whole.view)), n, key=whole.to_text)
+    if armour_from:
+        at = max(0, n + armour_from)
+        armour_from = bisect.bisect_left(range(len(whole.view)), at, key=whole.to_text) - k
+    struck = {end - n: start - n for end, start in whole.struck.items() if start >= n}
+    reading = _ControlReading(whole.view[k:], lambda offset: whole.to_text(k + offset) - n, struck)
+    return whole.view[:k], reading, armour_from
 
 
 def _view_to_text(text: str) -> Callable[[int], int]:
