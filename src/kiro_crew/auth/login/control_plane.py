@@ -47,7 +47,7 @@ from dataclasses import dataclass
 import aiohttp
 
 from kiro_crew.auth.login.endpoints import USER_AGENT
-from kiro_crew.http_proxy import resolve_proxy
+from kiro_crew.http_proxy import resolve_proxy_off_loop
 from kiro_crew.relay_client.lease import error_type
 
 logger = logging.getLogger(__name__)
@@ -204,7 +204,9 @@ async def _profiles_page(
     a non-200, an undecodable or malformed body, or a ``nextToken`` that is not a
     string; a rate-limited answer raises its subclass ControlPlaneThrottled.
     """
-    async with session.post(url, json=body, headers=headers, proxy=resolve_proxy(url)) as resp:
+    async with session.post(
+        url, json=body, headers=headers, proxy=await resolve_proxy_off_loop(url)
+    ) as resp:
         if resp.status != 200:
             throttled = resp.status == 429
             kind = ""

@@ -55,7 +55,7 @@ from kiro_crew.decisions.types import (
     Score,
     is_model_id,
 )
-from kiro_crew.http_proxy import resolve_proxy
+from kiro_crew.http_proxy import ProxyUnavailable, resolve_proxy
 
 logger = logging.getLogger(__name__)
 
@@ -236,7 +236,10 @@ async def _proxy_for(endpoint: str) -> str | None:
     host = (urlsplit(endpoint).hostname or "").removesuffix(".")
     if is_loopback_endpoint(endpoint) or is_loopback(host):
         return None
-    proxy = await asyncio.to_thread(resolve_proxy, endpoint)
+    try:
+        proxy = await asyncio.to_thread(resolve_proxy, endpoint)
+    except ProxyUnavailable as exc:
+        raise ProviderProtocolError(str(exc)) from None
     # A bare ``host:port`` is an HTTP proxy, as httpx reads one from the environment.
     proxy = proxy if not proxy or "://" in proxy else f"http://{proxy}"
     # httpx needs an extra the product does not ship for SOCKS and refuses other

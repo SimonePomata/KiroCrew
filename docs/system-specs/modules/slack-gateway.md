@@ -2546,11 +2546,13 @@ With websockets older than 15 nothing is passed and the connect is direct, as
 those releases never used a proxy.
 
 **Requests outside slack_sdk.** slack_sdk's web client reads `HTTPS_PROXY` itself,
-but a plain aiohttp session reads no proxy variable. So every `response_url` reply
-(button and slash-command answers) and `download_file` pass
-`proxy=http_proxy.resolve_proxy(url)`, the HTTPS-then-HTTP entry with the bypass
-list applied. Without it they dial Slack directly, which fails on a host whose
-only way out is the proxy while the channel itself stays connected.
+but a plain aiohttp session reads no proxy variable. Every existing
+`response_url` reply and `download_file` therefore passes
+`proxy=await http_proxy.resolve_proxy_off_loop(url)`. A destination bypass is checked first;
+otherwise the environment's HTTPS, HTTP or ALL route, else the system route, is
+used. No configured proxy is direct, and an unsupported configured scheme raises
+a credential-redacted `ProxyUnavailable` through the caller's existing transport
+failure path.
 
 Config example (remote access via URL):
 ```json

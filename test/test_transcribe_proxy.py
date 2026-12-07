@@ -140,7 +140,6 @@ def _basic(user: str, password: str) -> dict:
             None,
             id="no-proxy-host",
         ),
-        pytest.param({"HTTPS_PROXY": "socks5://proxy.test:1080"}, None, id="socks"),
         pytest.param({}, None, id="no-proxy"),
     ],
 )
@@ -175,6 +174,14 @@ async def test_the_stream_connection_carries_the_configured_proxy(
         assert options.tls_connection_options is not call.get("tls_connection_options")
     else:
         assert options.tls_connection_options is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("transcribe_consented")
+async def test_an_unsupported_proxy_never_falls_back_to_direct(tmp_path, monkeypatch, recorder):
+    monkeypatch.setenv("HTTPS_PROXY", "socks5://proxy.test:1080")
+    assert await _voice_note(tmp_path, monkeypatch) is None
+    assert recorder.calls == []
 
 
 @pytest.mark.asyncio

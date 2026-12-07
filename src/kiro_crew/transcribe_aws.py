@@ -205,8 +205,9 @@ def _proxy_target(proxy: str | None) -> Any:
     """*proxy* as a ``urlsplit`` result the streaming client can tunnel through, or None.
 
     A bare ``host:port`` reads as ``http://host:port``, as httpx reads it. Only an
-    ``http`` or ``https`` proxy can carry the HTTP/2 stream; any other scheme (a
-    SOCKS proxy) or an unparsable value leaves the client dialing directly.
+    ``http`` or ``https`` proxy can carry the HTTP/2 stream. The shared resolver
+    refuses a configured unsupported scheme before this helper is called; an
+    unparsable value reaching this helper leaves the client dialing directly.
     """
     from urllib.parse import urlsplit
 

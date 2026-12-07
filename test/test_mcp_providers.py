@@ -547,8 +547,7 @@ class TestFetchJsonRead:
         raw = json.dumps({"servers": []}).encode("utf-8")
         response = _serve(monkeypatch, raw)
         monkeypatch.setattr(
-            http_proxy.urllib.request,
-            "getproxies",
+            "kiro_crew.http_proxy._system_proxies",
             lambda: {"https": "http://proxy.example:3128"},
         )
         # Pinned so a bypass list on the host running the test cannot decide it.
@@ -602,7 +601,7 @@ class TestFetchJsonRead:
         """With no proxy configured, nothing changes — a direct request."""
         raw = json.dumps({"servers": []}).encode("utf-8")
         response = _serve(monkeypatch, raw)
-        monkeypatch.setattr(http_proxy.urllib.request, "getproxies", lambda: {})
+        monkeypatch.setattr("kiro_crew.http_proxy._system_proxies", lambda: {})
 
         await official_mod._fetch_json("https://registry.example/v0.1/servers")
 

@@ -690,10 +690,13 @@ parent's process) keep the engine's cached token until it expires.
 Every request this module sends to the sign-in service (device authorization and
 its polls, the portal and external IdP code exchanges, SSO-OIDC registration,
 device authorization and token polls, the control-plane profile lookup, and all
-three refresh paths) passes `proxy=resolve_proxy(url)` from `kiro_crew.http_proxy`.
-So `HTTPS_PROXY` / `HTTP_PROXY` and `NO_PROXY` apply as they do for kiro-cli, while
-the sessions keep aiohttp's `trust_env` off and never pick up `~/.netrc`
-credentials. Every session that sends them is bounded by `refresh.HTTP_TIMEOUT`
+three refresh paths) passes `proxy=await resolve_proxy_off_loop(url)` from
+`kiro_crew.http_proxy`. `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY`
+apply; with no environment proxy, Windows and macOS system settings apply. A
+configured route whose scheme is not HTTP or HTTPS raises a credential-redacted
+`ProxyUnavailable`, which follows the same transport-error contract as an
+aiohttp connection failure. The sessions keep aiohttp's `trust_env` off and
+never pick up `~/.netrc` credentials. Every session that sends them is bounded by `refresh.HTTP_TIMEOUT`
 (30s total, 10s connect): the login service's shared session, the temporary
 session `KasAuthProvider` opens for an engine callback, and the gateway tick's
 own 8s cap. A proxy's own refusal on the engine's side (a line naming the proxy,
