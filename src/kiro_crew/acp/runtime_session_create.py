@@ -1689,6 +1689,7 @@ async def probe_advertised_models(
             return []
         if not self._initialized or self._dead or self._process is None:
             return []
+        from kiro_crew.acp.claude_aux_settings import hold_aux_claude_settings
         from kiro_crew.agent_sdk.project_mcp_holds import hold_session_params
 
         session_id = ""
@@ -1699,6 +1700,9 @@ async def probe_advertised_models(
                     self.acp_backend,
                     self._agent,
                     build_session_new_params(await self._session_work_dir(), mcp_servers=[]),
+                )
+                params = await hold_aux_claude_settings(
+                    self.acp_backend, params, agent_version=self._agent_version or None
                 )
                 resp = await self._send_and_await(
                     METHOD_SESSION_NEW, params, timeout=_ENTITLEMENT_PROBE_TIMEOUT

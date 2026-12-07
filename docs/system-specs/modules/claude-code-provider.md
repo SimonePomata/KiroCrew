@@ -1417,6 +1417,11 @@ to its restricting value (`ProjectSettingsHold.switches`, the large-file path to
 its `disabledMcpjsonServers` names, and, when the `local` tier is out for
 the root's file, carries Crew's own seed there too. The user tier always loads, and a
 folder with no such file, or one the owner approved, sends the envelope it sent before.
+A Claude request Crew sends without that envelope (the model-entitlement probe of the
+shared runtime or of a throwaway client) gets the same `settingSources` from the folder's
+hold on the transport, or is refused on an adapter below the floor
+(`acp.claude_aux_settings.hold_aux_claude_settings`, after `hold_session_params`); a
+request that already names `settingSources` is left as it is.
 Only a session that holds a file needs the session options for it, so an adapter below
 `CLAUDE_ACP_SETTING_SOURCES_MIN_VERSION` refuses only that session
 (`_claude_session_needs_options`); a folder with no such file, or an approved one, starts
