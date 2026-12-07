@@ -451,13 +451,9 @@ async def api_cron_tools(request: web.Request) -> web.Response:
             status=503,
         )
     # The tool removes through its own CronService, which holds none of this
-    # gateway's runs, so the runs of the jobs it reports removed end here. The
-    # gateway's view is re-read first: a job still in it would have its cancel
-    # write a run row back into the history the removal just deleted.
-    removed = request.get(mcp_cron.REMOVED_JOB_IDS, ())
-    if crons is not None and removed:
-        await crons.list_jobs_async(True)
-        await _end_deleted_runs(state, removed)
+    # gateway's runs, so the runs of the jobs it reports removed end here.
+    if crons is not None:
+        await _end_deleted_runs(state, request.get(mcp_cron.REMOVED_JOB_IDS, ()))
     state.push_refresh("crons")
     return web.json_response({"result": result})
 
@@ -1198,7 +1194,7 @@ async def _end_deleted_runs(state: DashboardState, job_ids: Iterable[str]) -> No
         if not state.crons.is_running(job_id):
             continue
         try:
-            await state.crons.cancel(job_id)
+            await state.crons.cancel(job_id, job_removed=True)
         except Exception:
             logger.warning("Could not stop the run of deleted cron job %s", job_id, exc_info=True)
 

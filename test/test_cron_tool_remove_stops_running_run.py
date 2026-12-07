@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from aiohttp import web
@@ -21,7 +21,7 @@ from chat_test_helpers import _make_state
 
 from kiro_crew import mcp_cron, member_memory_auth
 from kiro_crew.config.loader import config_dir
-from kiro_crew.cron import CronJob, CronService
+from kiro_crew.cron import CronJob, CronService, CronStoreBusy
 from kiro_crew.dashboard.handlers import cron
 from kiro_crew.testing.wait import async_wait_until
 
@@ -212,6 +212,47 @@ async def test_a_job_started_while_remove_all_runs_has_its_run_ended(
         assert result.startswith("Removed 1 job(s)."), result
         job, task = late[0]
         assert not svc.is_running(job.id), "the removed job's run is still claimed"
+        release.set()
+        await async_wait_until(task.done, describe=lambda: f"the run of {job.id} never settled")
+        assert delivered == [], "the removed job's run still delivered its result"
+        await _assert_no_history(svc, job.id)
+    finally:
+        release.set()
+        await asyncio.wait_for(svc.stop(), timeout=30)
+
+
+@pytest.mark.asyncio
+async def test_a_removed_job_whose_store_is_busy_records_no_history(
+    tmp_path: Any, identity: None
+) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+    delivered: list[str] = []
+
+    async def on_job(job: CronJob) -> None:
+        started.set()
+        await release.wait()
+        delivered.append(job.id)
+
+    state = _make_state(tmp_path)
+    svc = CronService(base_dir=config_dir(), on_job=on_job)
+    svc._sessions = _sessions()
+    state.crons = svc
+    try:
+        job = await svc.add_job_async(
+            "overnight build", "summarise the overnight build", every_secs=3600, session_key=OWNER
+        )
+        assert svc.trigger_run(job.id)
+        await async_wait_until(started.is_set, describe=lambda: f"{job.id} never started")
+        task = svc._claims[job.id].task
+        assert task is not None
+        # The gateway's service cannot lock the store, so its view is never
+        # re-read; the tool removes through its own service all the same.
+        with patch.object(svc, "_file_lock", side_effect=CronStoreBusy("cron store busy")):
+            result = await _tool(state, "cron_remove", {"job_id": job.id})
+            assert result.startswith("Removed job:"), result
+            assert job.id in {j.id for j in svc._jobs}, "the gateway's view was re-read"
+            assert not svc.is_running(job.id), "the removed job's run is still claimed"
         release.set()
         await async_wait_until(task.done, describe=lambda: f"the run of {job.id} never settled")
         assert delivered == [], "the removed job's run still delivered its result"

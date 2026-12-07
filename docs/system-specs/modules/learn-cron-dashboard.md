@@ -1516,8 +1516,10 @@ configuration before it is useful). The contract, end to end:
   `DELETE /api/crons`) call `CronService.cancel` for each removed job that
   `is_running`, after the removal has persisted, because the row takes its
   Cancel run button with it. The run ends as Cancel run ends it (the child is
-  killed or the agent sessions are reset) and delivers nothing; with the job
-  gone, the cancel writes no history row. A cancel that raises is logged and
+  killed or the agent sessions are reset) and delivers nothing. The cancel is
+  told the job is gone (`cancel(job_id, job_removed=True)`), so it writes no
+  job state and no history row, even when the service's cached view still holds
+  the job because the store could not be re-read. A cancel that raises is logged and
   the delete still answers `ok`. `CronService.remove_job*` itself leaves a run in
   flight alone, since the goal-reminder resync relies on that. `POST
   /api/crons/tools` ends runs the same way for `cron_remove` and
@@ -1525,12 +1527,8 @@ configuration before it is useful). The contract, end to end:
   holds none of the gateway's runs, so the tool records the ids it actually
   removed on the route's request (`mcp_cron_chat_folder.note_removed_jobs`,
   through the same route-call context `set_route_call` opens) and the route
-  cancels each one still running. It first re-reads the gateway's view of the
-  store (`list_jobs_async`), so the removed job is gone from it and its cancel
-  writes no history row, as on the Schedule delete; a store too contended to
-  lock leaves the cached view, and that cancel can still write one row. A call
-  that removes nothing, including a refusal over an unreadable store, cancels
-  nothing.
+  cancels each one still running, the same way. A call that removes nothing,
+  including a refusal over an unreadable store, cancels nothing.
 - **Lifecycle caveat**: `on_app_disable` removes the app's jobs; re-enabling
   the app re-registers from the manifest, so a cron the user had resumed
   returns to **paused** (manifest is the sole source of truth on
