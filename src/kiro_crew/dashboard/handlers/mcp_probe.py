@@ -49,6 +49,7 @@ from kiro_crew.mcp_discovery import (
     redact_mcp_error,
     redact_mcp_headers,
 )
+from kiro_crew.mcp_error_hint import hint_for
 from kiro_crew.mcp_gateway.rewriter import records_dir
 from kiro_crew.sel import sel
 from kiro_crew.session import process_shutdown_requested
@@ -227,6 +228,11 @@ def _recheck_routed(rows: list[dict[str, Any]], servers: list[McpServerInfo]) ->
 def _annotate_quarantine(rows: list[dict[str, Any]]) -> None:
     """Stamp ``probeFailures`` / ``probeFailing`` onto rows that have a record.
 
+    The same rows also get ``lastError`` and ``lastFailedAt`` from the record, and
+    ``lastErrorHint`` (a catalog key from ``mcp_error_hint``) when the saved error
+    has a known shape. A record exists only while the latest verdict is a failure,
+    so a row whose probe later passes carries none of the three.
+
     Applied at RESPONSE time rather than baked into the cached rows, so
     resetting a server's count shows up on the next poll instead of waiting for a
     re-probe (a reset the UI cannot see reads as a broken button).
@@ -250,6 +256,11 @@ def _annotate_quarantine(rows: list[dict[str, Any]]) -> None:
         if state:
             row["probeFailures"] = state["fails"]
             row["probeFailing"] = state["failing"]
+            if state["lastError"]:
+                row["lastError"] = state["lastError"]
+                row["lastErrorHint"] = hint_for(state["lastStatus"], state["lastError"])
+            if state["lastFailedAt"]:
+                row["lastFailedAt"] = state["lastFailedAt"]
 
 
 def _annotate_agent_drops(rows: list[dict[str, Any]]) -> None:

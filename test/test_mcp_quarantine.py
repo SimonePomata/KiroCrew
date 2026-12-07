@@ -146,7 +146,8 @@ class TestLaunch:
         mcp_quarantine.record_verdicts(_fail("a"), {"a": "local:old"})
         rows: list[dict] = [{"name": "a", "status": "error"}]
         mcp_mod._annotate_quarantine(rows)
-        assert rows == [{"name": "a", "status": "error", "probeFailures": 1, "probeFailing": False}]
+        assert "launch" not in rows[0]
+        assert rows[0]["probeFailures"] == 1
 
 
 # statuses that carry no verdict
@@ -826,6 +827,47 @@ class TestAnnotation:
         mcp_mod._annotate_quarantine(rows)
         assert rows[0]["probeFailures"] == 1
         assert rows[0]["probeFailing"] is False
+
+    def test_a_failing_row_carries_its_last_error_time_and_hint(self, store):
+        from kiro_crew.dashboard.handlers import mcp as mcp_mod
+
+        mcp_quarantine.record_verdicts(_fail("airbnb", error="command not found: npx"))
+        rows: list[dict] = [{"name": "airbnb", "status": "unknown"}]
+        mcp_mod._annotate_quarantine(rows)
+        assert rows[0].get("lastError") == "command not found: npx"
+        assert rows[0].get("lastErrorHint") == "command_not_found"
+        assert (rows[0].get("lastFailedAt") or 0) > 0
+
+    def test_an_error_with_no_known_shape_has_a_time_and_no_hint(self, store):
+        from kiro_crew.dashboard.handlers import mcp as mcp_mod
+
+        mcp_quarantine.record_verdicts(_fail("airbnb", error="boom"))
+        rows: list[dict] = [{"name": "airbnb", "status": "error"}]
+        mcp_mod._annotate_quarantine(rows)
+        assert rows[0].get("lastError") == "boom"
+        assert rows[0].get("lastErrorHint") == ""
+        assert (rows[0].get("lastFailedAt") or 0) > 0
+
+    def test_a_later_ok_removes_the_last_error_from_the_row(self, store):
+        from kiro_crew.dashboard.handlers import mcp as mcp_mod
+
+        mcp_quarantine.record_verdicts(_fail("airbnb", error="timeout"))
+        mcp_quarantine.record_verdicts([("airbnb", "ok", "")])
+        rows: list[dict] = [{"name": "airbnb", "status": "ok"}]
+        mcp_mod._annotate_quarantine(rows)
+        assert rows == [{"name": "airbnb", "status": "ok"}]
+
+    def test_the_store_format_is_unchanged_by_the_hint(self, store):
+        mcp_quarantine.record_verdicts(_fail("airbnb", error="timeout"))
+        saved = json.loads(store.read_text())
+        rec = saved["servers"]["airbnb"]
+        assert sorted(rec) == [
+            "fails",
+            "last_error",
+            "last_failed_at",
+            "last_status",
+            "launch",
+        ]
 
     def test_a_row_over_the_threshold_says_so(self, store):
         from kiro_crew.dashboard.handlers import mcp as mcp_mod
