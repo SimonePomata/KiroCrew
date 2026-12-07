@@ -1376,7 +1376,8 @@ restrict at one value (`disableAllHooks: true`, `disableSkillShellExecution: tru
 outranks the user's. A `settings.local.json` whose folder is outside any git repository,
 or whose `.claude` is a link (a Windows junction included), is applied by Claude Code without trust, so its `allow` and
 `additionalDirectories` are held there too (`local_rules_apply_untrusted`). The yes is
-bound to the sha256 of the held keys with their values, as canonical JSON
+bound to the sha256 of the held keys with their values, as canonical JSON keyed by
+each key's path (a literal top-level `permissions.defaultMode` and the nested one differ)
 (`claude_project_settings_gate.granting_digest`, read by `claude_settings_consented`).
 A change to one of those keys asks again; reformatting, `$schema` or a new deny or ask
 rule does not. A file that does not parse is bound to its bytes. A regular file over the

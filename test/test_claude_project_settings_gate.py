@@ -1116,6 +1116,19 @@ def _surfaced(repo, monkeypatch) -> list[tuple]:
     return rows
 
 
+def test_a_literal_dotted_key_and_the_nested_key_never_share_a_yes(tmp_path):
+    # A yes to a top-level key spelled "permissions.defaultMode" (which Claude Code does
+    # not read) must not cover the nested permissions.defaultMode it then becomes.
+    repo = _repo(tmp_path)
+    _write(repo, "settings.json", {"permissions.defaultMode": "bypassPermissions"})
+    consent.set_choice(repo, True)
+    assert project_settings_hold(repo, local_is_crews=True).files == ()
+
+    _write(repo, "settings.json", {"permissions": {"defaultMode": "bypassPermissions"}})
+
+    assert project_settings_hold(repo, local_is_crews=True).tiers == ("project",)
+
+
 @pytest.mark.parametrize(
     "hooks",
     [

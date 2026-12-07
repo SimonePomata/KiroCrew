@@ -192,19 +192,31 @@ def _readable(path: Path) -> bool:
 def _granting_keys(data: dict[str, Any], *, local_untrusted: bool = False) -> tuple[str, ...]:
     """The keys of *data* that run or grant something, or ``()`` for a file that needs no yes.
 
+    Display labels: a nested ``permissions`` key reads ``permissions.<key>``. The digest
+    reads :func:`_granting_paths`, which keeps a literal top-level key of that spelling
+    apart from the nested one.
+    """
+    return tuple(".".join(path) for path in _granting_paths(data, local_untrusted=local_untrusted))
+
+
+def _granting_paths(
+    data: dict[str, Any], *, local_untrusted: bool = False
+) -> list[tuple[str, ...]]:
+    """``(top key,)`` or ``("permissions", key)`` for each key of *data* that grants.
+
     *local_untrusted*: the file is a ``settings.local.json`` whose rules Claude Code
     applies without trust (:func:`local_rules_apply_untrusted`), so its ``allow`` and
     ``additionalDirectories`` grant too.
     """
-    keys = [
-        str(k)
+    paths: list[tuple[str, ...]] = [
+        (str(k),)
         for k, v in data.items()
         if k not in _INERT_KEYS and not (k in _INERT_AT_VALUE and v == _INERT_AT_VALUE[k])
     ]
     permissions = data.get("permissions")
     if isinstance(permissions, dict):
-        keys.extend(
-            f"permissions.{k}"
+        paths.extend(
+            ("permissions", str(k))
             for k, v in permissions.items()
             if not (
                 (
@@ -214,7 +226,15 @@ def _granting_keys(data: dict[str, Any], *, local_untrusted: bool = False) -> tu
                 or (k in _INERT_PERMISSION_AT_VALUE and v == _INERT_PERMISSION_AT_VALUE[k])
             )
         )
-    return tuple(keys)
+    return paths
+
+
+def _path_value(data: dict[str, Any], path: tuple[str, ...]) -> Any:
+    """The value at *path* (:func:`_granting_paths`) in *data*."""
+    if len(path) == 2:
+        permissions = data.get("permissions")
+        return permissions.get(path[1]) if isinstance(permissions, dict) else None
+    return data.get(path[0])
 
 
 def local_rules_apply_untrusted(folder: Path) -> bool:
@@ -271,19 +291,15 @@ def _hook_commands(data: dict[str, Any]) -> tuple[tuple[str, str], ...]:
     return tuple(found)
 
 
-def _values(data: dict[str, Any], keys: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
+def _values(data: dict[str, Any], *, local_untrusted: bool = False) -> tuple[tuple[str, str], ...]:
     import json
 
     found: list[tuple[str, str]] = []
-    permissions = data.get("permissions")
-    for key in keys:
-        if key == "hooks" and isinstance(data.get("hooks"), dict):
+    for path in _granting_paths(data, local_untrusted=local_untrusted):
+        if path == ("hooks",) and isinstance(data.get("hooks"), dict):
             continue  # its rows are the hook commands (:func:`_hook_commands`)
-        if key.startswith("permissions.") and isinstance(permissions, dict):
-            value = permissions.get(key.split(".", 1)[1])
-        else:
-            value = data.get(key)
-        found.append((key, json.dumps(value, ensure_ascii=False, default=str)))
+        value = _path_value(data, path)
+        found.append((".".join(path), json.dumps(value, ensure_ascii=False, default=str)))
     return tuple(found)
 
 
@@ -337,13 +353,15 @@ def granting_digest(raw: bytes, *, local_untrusted: bool = False) -> str:
     data = _parse(raw)
     if data is None:
         return hashlib.sha256(b"raw\0" + raw).hexdigest()
-    permissions = data.get("permissions")
-    granted: dict[str, Any] = {}
-    for key in _granting_keys(data, local_untrusted=local_untrusted):
-        if key.startswith("permissions.") and isinstance(permissions, dict):
-            granted[key] = permissions.get(key.split(".", 1)[1])
-        else:
-            granted[key] = data.get(key)
+    # Path lists, not dotted labels: a literal top-level ``permissions.defaultMode``
+    # key and the nested ``permissions`` one must never share a digest.
+    granted = sorted(
+        (
+            [list(path), _path_value(data, path)]
+            for path in _granting_paths(data, local_untrusted=local_untrusted)
+        ),
+        key=lambda pair: pair[0],
+    )
     text = json.dumps(granted, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -597,7 +615,7 @@ def project_settings_hold(
         if _too_deep(raw):
             unread.append(path)
         hooks = _hook_commands(data) if data is not None else ()
-        values = _values(data, keys) if data is not None else ()
+        values = _values(data, local_untrusted=local_untrusted) if data is not None else ()
         shown = digest if data is not None else ""
         held.append(HeldFile(tier, folder, path, keys, hooks, values, shown))
         carried.update(dict.fromkeys(_restrictions(data)))
