@@ -2003,6 +2003,7 @@
       "setup_desc": "Geteilte Crews werden von einem Admin in der AWS Management Console erstellt und verwaltet. Bitte deinen Admin, eine für dein Team einzurichten.",
       "setup_title": "Neue geteilte Crew einrichten",
       "section_title": "Mit mir geteilt",
+      "personal_title": "Meine Crews über das Relay",
       "open": "Öffnen"
     },
     "warmBriefCard": {

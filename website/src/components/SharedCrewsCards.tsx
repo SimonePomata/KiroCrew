@@ -1,7 +1,13 @@
 /**
- * SharedCrewsCards: Settings > Remote Crew's "Shared with me" section, the Crews
- * the signed-in person can open through the Kiro relay, and the "Set up a new
- * Shared Crew" card under it that points at the AWS Management Console.
+ * SharedCrewsCards: Settings > Remote Crew's Crews the signed-in person can open
+ * through the Kiro relay, and the "Set up a new Shared Crew" card that points at
+ * the AWS Management Console.
+ *
+ * The list holds two kinds. A PERSONAL Crew is one of the person's own machines
+ * hosting on their own sign-in; a TEAM Crew is one an admin shares with them.
+ * Only TEAM Crews go under "Shared with me" and its admin note: listing the
+ * person's own machines there reads as if someone else had shared them. Their
+ * own Crews get a "My Crews on the relay" section above it, shown only when there is one.
  *
  * The list is the one behind the Crew switcher's Team Crews group
  * (`useRelayViewerCrews`, one cached read of `GET /api/relay-viewer/crews`), so
@@ -147,10 +153,24 @@ export default function SharedCrewsCards() {
     })
   }, [crews, dispatch, queryClient])
   if (hidden) return null
+  const personal = crews.filter(c => c.crewType.toUpperCase() === 'PERSONAL')
+  const shared = crews.filter(c => c.crewType.toUpperCase() !== 'PERSONAL')
   return (
     <>
+      {personal.length > 0 && (
+        <section aria-label={t('components.sharedCrews.personal_title')} className="space-y-2">
+          <PanelSectionHeader label={t('components.sharedCrews.personal_title')} count={personal.length} />
+          <Card data-testid="personal-crews-card">
+            <ul aria-label={t('components.sharedCrews.personal_title')} className="divide-y divide-border">
+              {personal.map(c => (
+                <SharedCrewRow key={c.endpointId} crew={c} refusal={refusals[c.endpointId]} onOpen={onOpen} />
+              ))}
+            </ul>
+          </Card>
+        </section>
+      )}
       <section aria-label={t('components.sharedCrews.section_title')} className="space-y-2">
-        <PanelSectionHeader label={t('components.sharedCrews.section_title')} count={crews.length} />
+        <PanelSectionHeader label={t('components.sharedCrews.section_title')} count={shared.length} />
         <Card data-testid="shared-crews-card">
           <p className="text-[12px] text-muted mb-2">{t('components.sharedCrews.managed_by_admin')}</p>
           {provider && <p className="text-[12px] text-muted mb-2 break-words" data-testid="shared-crews-account">{t('app.signed_in_with', { provider })}</p>}
@@ -158,11 +178,11 @@ export default function SharedCrewsCards() {
           {failed && <ErrorNotice variant="inline" impact={crews.length > 0 ? 'partial' : 'blocking'} message={t(crews.length > 0 ? 'components.relayCrews.refresh_failed' : 'components.relayCrews.refusal_list_generic')} className="pb-2" testId="shared-crews-refresh-failed" askAgent />}
           {/* askAgent on, as above: a wrong dev setting is one the agent can find and explain. */}
           {offDomain && <ErrorNotice variant="inline" impact="partial" message={t('components.relayCrews.off_domain', { setting: RELAY_DOMAIN_SETTING })} className="pb-2" testId="shared-crews-off-domain" askAgent />}
-          {crews.length === 0 ? (
+          {shared.length === 0 ? (
             !failed && !offDomain && <div className="text-[13px] text-muted py-1" data-testid="shared-crews-empty">{t('components.sharedCrews.empty')}</div>
           ) : (
             <ul aria-label={t('components.sharedCrews.section_title')} className="divide-y divide-border">
-              {crews.map(c => (
+              {shared.map(c => (
                 <SharedCrewRow key={c.endpointId} crew={c} refusal={refusals[c.endpointId]} onOpen={onOpen} />
               ))}
             </ul>

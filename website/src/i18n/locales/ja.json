@@ -1957,6 +1957,7 @@
       "setup_desc": "共有 Crew は管理者が AWS Management Console で作成・管理します。チーム用に設定するよう管理者に依頼してください。",
       "setup_title": "新しい共有 Crew を設定",
       "section_title": "自分と共有",
+      "personal_title": "リレー経由の自分の Crew",
       "open": "開く"
     },
     "warmBriefCard": {

@@ -1335,7 +1335,10 @@ modal:
 - **Shared with me** — the Shared Crews this person can open over the relay
   (`SharedCrewsCards`, the list behind the header switcher's Remote Crews
   group, in the desktop app and a browser alike); hidden while the relay viewer
-  is off.
+  is off. The list's `PERSONAL` entries (the person's own machines hosting on
+  their sign-in) are not shared with them, so `SharedCrewsCards` draws them in a
+  **My Crews on the relay** section above it, only when there is one; **Shared
+  with me** keeps the `TEAM` entries and the admin note.
 - **Settings** — **Auto-connect crews** and the default destination crew.
   The personal **Remote Control** card (Turn off) sits below it, at the foot
   of the page: Settings > Advanced is not routed, so it cannot move there.

@@ -2095,6 +2095,7 @@
       "setup_desc": "Общие Crew создаёт и настраивает администратор в AWS Management Console. Попроси своего администратора настроить такой Crew для твоей команды.",
       "setup_title": "Настроить новый общий Crew",
       "section_title": "Доступные мне",
+      "personal_title": "Мои Crew через ретранслятор",
       "open": "Открыть"
     },
     "warmBriefCard": {

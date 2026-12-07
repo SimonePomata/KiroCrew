@@ -380,7 +380,10 @@ visible. The line wraps rather than cutting the host off. It shows only when the
 sign-in is the same before and after the list read, so it never names an account
 that changed during the read. The switcher does not show this line, since its
 group lists remote Crews that are not all reached through that sign-in. Unlike the switcher group, it
-shows every Crew in the list and says so when there are none. Choosing an online
+shows every Crew in the list and says so when there are none. Your own machines
+that host on your sign-in (**Private**) are not shared with you, so they sit in a
+**My Crews on the relay** card above it, shown only when there is one; the
+**Shared with me** card lists the **Shared** Crews. Choosing an online
 row opens the Crew as the switcher does. A **Set up a new Shared Crew** card
 under it links to the AWS Management Console, where an admin creates Shared
 Crews. Both cards are hidden while no list is loaded.

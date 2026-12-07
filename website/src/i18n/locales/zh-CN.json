@@ -1957,6 +1957,7 @@
       "setup_desc": "共享 Crew 由管理员在 AWS Management Console 中创建和管理。请让你的管理员为你的团队设置一个。",
       "setup_title": "设置新的共享 Crew",
       "section_title": "与我共享",
+      "personal_title": "通过中继连接的我的 Crew",
       "open": "打开"
     },
     "warmBriefCard": {

@@ -2049,6 +2049,7 @@
       "setup_desc": "Les Crews partagées sont créées et gérées par un administrateur dans l’AWS Management Console. Demande à ton administrateur d’en configurer une pour ton équipe.",
       "setup_title": "Configurer une nouvelle Crew partagée",
       "section_title": "Partagées avec moi",
+      "personal_title": "Mes Crews via le relais",
       "open": "Ouvrir"
     },
     "warmBriefCard": {
