@@ -350,9 +350,10 @@ function MemoryGraphTab({ store = '' }: { store?: string }) {
       return api.memoryGraphOverview(store, { reconcile: true, ...since }).then(r => { reconcileRef.current = false; return r })
     },
     // The first open of a store starts its layout build: check again until it is in.
-    // Then every MEMORY_PAGE_POLL_MS while the tab is shown, so a memory forgotten
+    // A failed build is tried again on a read after a minute, so keep reading, slower.
+    // Otherwise every MEMORY_PAGE_POLL_MS while the tab is shown, so a memory forgotten
     // anywhere leaves the picture (`gone`) however the tile reads are going.
-    refetchInterval: q => (q.state.data?.status === 'building' ? 1000 : MEMORY_PAGE_POLL_MS),
+    refetchInterval: q => (q.state.data?.status === 'building' ? 1000 : q.state.data?.status === 'failed' ? 15_000 : MEMORY_PAGE_POLL_MS),
     // A return to the tab asks at once, however fresh the cached answer: the kept
     // picture acts on nothing until an overview of this mount names what left.
     refetchOnMount: 'always',
@@ -1515,6 +1516,10 @@ function MemoryGraphTab({ store = '' }: { store?: string }) {
   if (failed && !ready) return <Card>{title}<div className="mb-3 flex flex-col items-start gap-2">
     {isError ? <ErrorNotice askAgent testId="memory-graph-load-error" title={i18nT('pages.overview.memoryGraphTab.load_failed')} message={errMessage(error) || i18nT('pages.overview.memoryGraphTab.load_failed_unknown')} messagePlacement="below" className="w-full" />
       : <GraphLoading progress={overview?.progress} />}
+    <Btn className="aria-disabled:opacity-30 aria-disabled:cursor-default" aria-disabled={isFetching || undefined} onClick={() => { if (!isFetching) void refetch() }}><RefreshCw className="lucide-inline" /> {i18nT('pages.overview.memoryGraphTab.retry')}</Btn>
+  </div></Card>
+  if (overview?.status === 'failed') return <Card>{title}<div className="mb-3 flex flex-col items-start gap-2">
+    <ErrorNotice askAgent testId="memory-graph-build-failed" title={i18nT('pages.overview.memoryGraphTab.load_failed')} message={i18nT('pages.overview.memoryGraphTab.build_failed')} messagePlacement="below" className="w-full" />
     <Btn className="aria-disabled:opacity-30 aria-disabled:cursor-default" aria-disabled={isFetching || undefined} onClick={() => { if (!isFetching) void refetch() }}><RefreshCw className="lucide-inline" /> {i18nT('pages.overview.memoryGraphTab.retry')}</Btn>
   </div></Card>
   if (!overview || overview.status === 'building') return <Card>{title}<GraphLoading progress={overview?.progress} steps={graphBuildSteps(overview)} /></Card>
