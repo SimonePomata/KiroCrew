@@ -1519,8 +1519,14 @@ configuration before it is useful). The contract, end to end:
   killed or the agent sessions are reset) and delivers nothing; with the job
   gone, the cancel writes no history row. A cancel that raises is logged and
   the delete still answers `ok`. `CronService.remove_job*` itself leaves a run in
-  flight alone, since the goal-reminder resync relies on that, and the MCP
-  `cron_remove` door does not cancel yet.
+  flight alone, since the goal-reminder resync relies on that. `POST
+  /api/crons/tools` ends runs the same way for `cron_remove` and
+  `cron_remove_all`: the tool removes through its own `CronService`, which
+  holds none of the gateway's runs, so the tool records the ids it actually
+  removed on the route's request (`mcp_cron_chat_folder.note_removed_jobs`,
+  through the same route-call context `set_route_call` opens) and the route
+  cancels each one still running. A call that removes nothing, including a
+  refusal over an unreadable store, cancels nothing.
 - **Lifecycle caveat**: `on_app_disable` removes the app's jobs; re-enabling
   the app re-registers from the manifest, so a cron the user had resumed
   returns to **paused** (manifest is the sole source of truth on

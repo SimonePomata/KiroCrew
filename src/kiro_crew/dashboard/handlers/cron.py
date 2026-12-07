@@ -83,6 +83,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         _channel_target_kwargs,
         _ChatFolderGone,
         _coerce_bool_flag,
+        _end_deleted_runs,
         _invalid_new_chat_per_run,
         _member_store,
         _persist_holding_folder,

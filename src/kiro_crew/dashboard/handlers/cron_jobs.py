@@ -15,7 +15,7 @@ import asyncio
 import logging
 import math
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from typing import Any, TypeVar
 
 from aiohttp import web
@@ -450,6 +450,10 @@ async def api_cron_tools(request: web.Request) -> web.Response:
             },
             status=503,
         )
+    # The tool removes through its own CronService, which holds none of this
+    # gateway's runs, so the runs of the jobs it reports removed end here.
+    if crons is not None:
+        await _end_deleted_runs(state, request.get(mcp_cron.REMOVED_JOB_IDS, ()))
     state.push_refresh("crons")
     return web.json_response({"result": result})
 
@@ -1174,17 +1178,25 @@ async def api_cron_delete(request: web.Request) -> web.Response:
     except CronStoreUnreadable as exc:
         return _cron_unreadable_response(exc)
     if ok:
-        # The row takes its Cancel run button with it, so a run still in flight is
-        # ended here as Cancel run ends it, rather than running on to its timeout.
-        if state.crons.is_running(job_id):
-            try:
-                await state.crons.cancel(job_id)
-            except Exception:
-                logger.warning(
-                    "Could not stop the run of deleted cron job %s", job_id, exc_info=True
-                )
+        await _end_deleted_runs(state, [job_id])
         state.push_refresh("crons")
     return web.json_response({"ok": ok})
+
+
+async def _end_deleted_runs(state: DashboardState, job_ids: Iterable[str]) -> None:
+    """End the run in flight of each deleted job, as Cancel run ends it.
+
+    The deleted row takes its Cancel run button with it, so a run left going
+    would keep its turn to its timeout and then deliver for a job that is gone.
+    A cancel that raises is logged; the delete itself still stands.
+    """
+    for job_id in job_ids:
+        if not state.crons.is_running(job_id):
+            continue
+        try:
+            await state.crons.cancel(job_id)
+        except Exception:
+            logger.warning("Could not stop the run of deleted cron job %s", job_id, exc_info=True)
 
 
 def _removal_actor(request: web.Request) -> str:
@@ -1258,16 +1270,7 @@ async def api_cron_batch_delete(request: web.Request) -> web.Response:
         failed = unique_ids
         deleted = []
     if deleted:
-        # As in api_cron_delete: a deleted job's run in flight ends with it.
-        for job_id in deleted:
-            if not state.crons.is_running(job_id):
-                continue
-            try:
-                await state.crons.cancel(job_id)
-            except Exception:
-                logger.warning(
-                    "Could not stop the run of deleted cron job %s", job_id, exc_info=True
-                )
+        await _end_deleted_runs(state, deleted)
         state.push_refresh("crons")
     # ok reflects whether anything was actually deleted — consistent with the
     # single-delete endpoint (ok:false when the job didn't exist) and the audit
