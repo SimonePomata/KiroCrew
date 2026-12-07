@@ -1525,8 +1525,12 @@ configuration before it is useful). The contract, end to end:
   holds none of the gateway's runs, so the tool records the ids it actually
   removed on the route's request (`mcp_cron_chat_folder.note_removed_jobs`,
   through the same route-call context `set_route_call` opens) and the route
-  cancels each one still running. A call that removes nothing, including a
-  refusal over an unreadable store, cancels nothing.
+  cancels each one still running. It first re-reads the gateway's view of the
+  store (`list_jobs_async`), so the removed job is gone from it and its cancel
+  writes no history row, as on the Schedule delete; a store too contended to
+  lock leaves the cached view, and that cancel can still write one row. A call
+  that removes nothing, including a refusal over an unreadable store, cancels
+  nothing.
 - **Lifecycle caveat**: `on_app_disable` removes the app's jobs; re-enabling
   the app re-registers from the manifest, so a cron the user had resumed
   returns to **paused** (manifest is the sole source of truth on

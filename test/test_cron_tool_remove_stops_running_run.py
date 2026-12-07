@@ -37,6 +37,16 @@ def _sessions() -> MagicMock:
     return sessions
 
 
+async def _assert_no_history(svc: CronService, job_id: str) -> None:
+    """The removal deleted the job's run history; ending its run writes none back."""
+    history = svc.get_history()
+    assert history.enabled, "history is off, so this check would prove nothing"
+    rows, total = await history.get_job_history(job_id)
+    assert total == 0, f"a run row came back for the removed job: {rows}"
+    index, _ = await history.get_all_history(limit=100)
+    assert [row for row in index if row.get("job_id") == job_id] == []
+
+
 @pytest.fixture
 def identity(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _store(request: web.Request, state: object, operation: str):  # type: ignore[no-untyped-def]
@@ -105,6 +115,7 @@ async def test_removing_a_running_job_through_the_tools_ends_its_run(
         release.set()
         await async_wait_until(task.done, describe=lambda: f"the run of {job.id} never settled")
         assert delivered == [], "the removed job's run still delivered its result"
+        await _assert_no_history(svc, job.id)
     finally:
         release.set()
         await asyncio.wait_for(svc.stop(), timeout=30)
@@ -204,6 +215,7 @@ async def test_a_job_started_while_remove_all_runs_has_its_run_ended(
         release.set()
         await async_wait_until(task.done, describe=lambda: f"the run of {job.id} never settled")
         assert delivered == [], "the removed job's run still delivered its result"
+        await _assert_no_history(svc, job.id)
     finally:
         release.set()
         await asyncio.wait_for(svc.stop(), timeout=30)
