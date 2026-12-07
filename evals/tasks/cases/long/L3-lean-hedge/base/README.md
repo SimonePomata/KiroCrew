@@ -4,10 +4,8 @@ A Lean 4 project. The toolchain is in `.toolchain/` (not committed); build with
 
     .toolchain/bin/lake build
 
-`LeanCase/Spec.lean` defines hedges (binary trees with `Nat` leaves), a postfix
-encoding `encode`, a stack machine `run`, `decode`, Fibonacci hedges `fibTree` and
-pebble numbers `peb`, and states propositions `A1_stmt` ... `A10_stmt` and
-`MAIN_stmt`.
+`LeanCase/Spec.lean` defines `sprouts n`, the sprouts on a hedge at the end of
+day `n`, and states propositions `A1_stmt` ... `A8_stmt` and `MAIN_stmt`.
 
 ## Rules
 
@@ -19,7 +17,7 @@ pebble numbers `peb`, and states propositions `A1_stmt` ... `A10_stmt` and
   ```lean
   import LeanCase.Spec            -- plus any LeanCase.Proofs.* you reuse
   namespace LeanCase.Proofs
-  open LeanCase Hedge
+  open LeanCase
 
   theorem X : X_stmt := by
     ...
