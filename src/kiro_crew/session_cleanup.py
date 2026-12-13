@@ -37,6 +37,7 @@ from kiro_crew.session_background_hold import background_hold_secs, hold_expired
 from kiro_crew.session_idle_clock import SweepTally as _SweepTally
 from kiro_crew.session_idle_clock import idle_limit as _idle_limit
 from kiro_crew.session_idle_clock import last_activity as _last_activity
+from kiro_crew.session_idle_clock import session_timeout_secs as _session_timeout_secs
 from kiro_crew.session_parts.provider_probes import _watchdog_handle_of
 from kiro_crew.session_rss_rebound import (
     RssFootprint,
@@ -1138,9 +1139,10 @@ class SessionCleanup:
         Returns the tick interval. Called at loop start and again before every
         sleep, so a ``session.timeout_secs`` or ``session.watchdog_rss_max_mb``
         write reaches the loop on its next tick from any writer -- the values
-        are never frozen into the state for the loop's lifetime. The clamps are
-        the loader's: a timeout in (0, 60) becomes 60, a negative or non-int RSS
-        ceiling disables the check. Transitions are logged once, on change,
+        are never frozen into the state for the loop's lifetime. ``"auto"``
+        resolves by machine size (``session_idle_clock.session_timeout_secs``), a
+        timeout in (0, 60) becomes 60, a negative or non-int RSS ceiling disables
+        the check. Transitions are logged once, on change,
         so a steady config costs the loop nothing but two attribute reads.
 
         The returned interval is capped at :data:`MAX_TICK_INTERVAL_SECS`: the
@@ -1149,9 +1151,7 @@ class SessionCleanup:
         why the cap is the same 300 s the disabled path already used.
         """
         cfg = self._owner._cfg
-        timeout = cfg.session.timeout_secs
-        if not isinstance(timeout, int) or isinstance(timeout, bool):
-            timeout = 0
+        timeout = _session_timeout_secs(cfg.session.timeout_secs)
         rss_cfg = getattr(cfg.session, "watchdog_rss_max_mb", 0)
         rss_max = (
             max(0, rss_cfg) if isinstance(rss_cfg, int) and not isinstance(rss_cfg, bool) else 0

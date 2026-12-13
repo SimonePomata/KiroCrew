@@ -136,10 +136,10 @@ def test_type_handling_stays_upstream_and_this_change_only_adds_range(tmp_path: 
     """Types are handled upstream; the load site adds only the range.
 
     `_validate_config_data` runs over the raw dict first, so `"abc"` and `true` for
-    `session.timeout_secs` load as the 3600 default without any `_safe_int` here.
+    `session.timeout_secs` load as the `"auto"` default.
     """
-    assert _loaded(tmp_path, {"session": {"timeout_secs": "abc"}}).session.timeout_secs == 3600
-    assert _loaded(tmp_path, {"session": {"timeout_secs": True}}).session.timeout_secs == 3600
+    assert _loaded(tmp_path, {"session": {"timeout_secs": "abc"}}).session.timeout_secs == "auto"
+    assert _loaded(tmp_path, {"session": {"timeout_secs": True}}).session.timeout_secs == "auto"
     # A numeric STRING is still honoured (older writers stored these as strings), which is
     # why the clamp has to live at the coercion site rather than only in the raw-dict pass.
     assert _loaded(tmp_path, {"session": {"timeout_secs": "600"}}).session.timeout_secs == 600

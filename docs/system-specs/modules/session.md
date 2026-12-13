@@ -2496,7 +2496,9 @@ against sweep completeness, and are torn down at `close_all`.
   whatever the link names. A refused spec is skipped like a malformed one, so
   the resolution falls through to `"auto"` exactly as an absent spec does.
 - **Idle cleanup**: expires sessions after `session.timeout_secs` (default
-  60min) since the later of `last_used` and the provider's per-session
+  `"auto"`: 900 s on a `small_memory_host`, 3600 s elsewhere, resolved at every
+  policy read by `session_idle_clock.session_timeout_secs`; a stored number is
+  kept) since the later of `last_used` and the provider's per-session
   `session_activity_at` monotonic stamp, with the latter capped at one timeout
   window after `last_used`. `session.last_used` is refreshed on every acquire
   and on a successful `release(key)`. Passive traffic can therefore defer idle
@@ -7726,7 +7728,26 @@ turn or one with children stays). After a trim that ended a session, or a re-pro
 ended the start it followed, the gateway's `PrewarmHold` (`state.prewarm_hold`) lets no
 more pre-warms be live than that allowance until memory has read ample, without a break,
 for `PREWARM_REARM_HOLD_SECS` (120 s); an `unknown` reading neither breaks nor extends
-that run. The narrower common runtime chokepoint adds
+that run. At the `critical` posture the same samples also end idle CHAT
+runtimes, `dashboard/idle_chat_pressure.py` (`rfc-small-machine-footprint.md` §3.4):
+each sample starts at most one pass (single flight), and a pass ends at most one
+runtime, the one whose newest session activity (`last_used`) is oldest. A runtime
+qualifies only when every session on it (several with the `chat_runtime_sharing`
+preview) is an open chat that is quiet in the registry
+(`session_idle_pressure.session_is_quiet`: no turn permit, provider turn,
+completion injection or harness background launch, not an unclaimed pre-warm, not
+persistent, channel or idle-exempt), not running, not app-owned, not in a connected
+dashboard's foreground, bound to no active auto-nudge loop or monitor, with no open
+chat it created (`session_tree_projection.created_children`), not a Bot's own
+(a Bot thread, a Bot's own agent, or created by a Bot thread), created at least
+`START_GRACE_SECS` (60 s) ago, and its runtime shows no tool tree in
+`session_memory_guard.scan` (the guard's walk, which steps over MCP servers; a
+runtime whose start identity no longer matches is not walked and not ended). An
+unseeded session tree, no auto-nudge service or no process view ends nothing. The
+end is `session_idle_pressure.end_idle_for_memory`: the idle sweep's order (sub-agent
+probe, every synchronous read again, `on_session_expire`, then `reset` pinned to the
+session with `skip_if_busy` and `skip_if_injecting`), without `on_idle_expired`, so
+the chat shows nothing and its next message resumes it. The narrower common runtime chokepoint adds
 a gateway-wide `AcpRuntime.spawn()` coordinator capped at
 `agent.runtime_spawn_concurrency` concurrent spawn + `initialize` handshakes. Both
 default to `"auto"`, which `cold_start_sizing` derives from the effective

@@ -17,7 +17,6 @@ from kiro_crew.config.sections_defaults import (
     DEFAULT_POOL_SIZE,
     DEFAULT_RECONCILE_MAX_KILLS,
     DEFAULT_SEARCH_SCAN_WINDOW,
-    DEFAULT_SESSION_TIMEOUT,
     DEFAULT_WATCHDOG_RSS_MAX_MB,
     SectionReader,
 )
@@ -41,6 +40,10 @@ BOT_MAX_WORKERS_DEFAULT = 0
 BOT_MAX_WORKERS_MIN = 0
 BOT_MAX_WORKERS_MAX = 32
 BOT_MAX_WORKERS_CONDUCTING = 4
+
+# ``session.timeout_secs``'s shipped value: it picks by machine size at use
+# (``session_idle_clock.session_timeout_secs``).
+SESSION_TIMEOUT_AUTO = "auto"
 
 # ``session.claude_prompt_cache_ttl``: the two prompt-cache TTLs Claude Code takes
 # for its main conversation, and ``auto``, which leaves the choice to it.
@@ -69,9 +72,15 @@ def _archive_retention_days(session_data: dict) -> int:
 
 @dataclass
 class SessionConfig:
-    timeout_secs: int = field(
-        default=DEFAULT_SESSION_TIMEOUT,
-        metadata=_meta("Session Timeout", "Idle session timeout in seconds."),
+    timeout_secs: int | str = field(
+        default=SESSION_TIMEOUT_AUTO,
+        metadata=_meta(
+            "Session Timeout",
+            "Idle session timeout in seconds: an idle chat's agent process is stopped "
+            "after this long, and its next message resumes it. 0 turns it off. 'auto' "
+            "(the default) is 900 on a machine with 16 GiB of memory or less and 3600 "
+            "elsewhere. A number you set is always kept.",
+        ),
     )
     automated_idle_timeout_secs: int = field(
         default=0,

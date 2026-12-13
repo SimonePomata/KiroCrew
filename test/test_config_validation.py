@@ -254,13 +254,13 @@ class TestValidateConfigData:
         }, "a stage that still has shadow keeps it"
 
     def test_type_mismatch_warns_and_strips_value(self, caplog: pytest.LogCaptureFixture) -> None:
-        # session.timeout_secs is an integer field; a string value is a type
-        # mismatch that must be warned about and stripped.
-        data = {"session": {"timeout_secs": "not-an-int"}}
+        # session.automated_idle_timeout_secs is an integer field; a string value
+        # is a type mismatch that must be warned about and stripped.
+        data = {"session": {"automated_idle_timeout_secs": "not-an-int"}}
         with caplog.at_level(logging.WARNING, logger="kiro_crew.config.loader"):
             validation.validate_config_data(data)
         assert any("type mismatch" in r.message for r in caplog.records)
-        assert "timeout_secs" not in data.get("session", {})
+        assert "automated_idle_timeout_secs" not in data.get("session", {})
 
     @pytest.mark.parametrize("spelling", ["false", "True", " off ", "1"])
     def test_a_quoted_boolean_still_reads_as_the_default_and_names_the_fix(

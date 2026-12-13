@@ -515,6 +515,10 @@ class ResourcePressureNotifier:
         # every sample, so idle pre-warmed sessions shrink with the posture between
         # chat signals. None until the gateway wires it.
         self.prewarm_pressure: Callable[[ResourceStatus], object] | None = None
+        # The idle-chat end (``dashboard.idle_chat_pressure``): called on the loop with
+        # every sample; at ``critical`` it ends one idle chat's runtime per sample.
+        # None until the gateway wires it.
+        self.idle_chat_pressure: Callable[[ResourceStatus], object] | None = None
         # Publishes the guard's inputs for the loop watchdog's off-loop step, on the
         # loop, every sample (``session_memory_guard_hold.publish``). None until wired.
         self.guard_inputs: Callable[[ResourceStatus], None] | None = None
@@ -637,6 +641,11 @@ class ResourcePressureNotifier:
                     self.prewarm_pressure(status)
                 except Exception:
                     logger.debug("pre-warm pressure hook failed", exc_info=True)
+            if self.idle_chat_pressure is not None:
+                try:
+                    self.idle_chat_pressure(status)
+                except Exception:
+                    logger.debug("idle chat pressure hook failed", exc_info=True)
             if self.guard_inputs is not None:
                 try:
                     self.guard_inputs(status)

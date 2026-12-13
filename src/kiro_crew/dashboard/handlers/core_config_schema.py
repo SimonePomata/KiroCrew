@@ -303,7 +303,14 @@ _EDITABLE_CONFIG: dict[str, dict] = {
         "min": CHAT_TURN_TIMEOUT_MIN,
         "max": CHAT_TURN_TIMEOUT_MAX,
     },
-    "session.timeout_secs": {"type": "int", "min": SESSION_TIMEOUT_MIN, "max": SESSION_TIMEOUT_MAX},
+    # Seconds, or "auto" (900 on a machine with 16 GiB or less, 3600 elsewhere): an
+    # ``int | str`` field, so the row keeps its number box and also takes the one word.
+    "session.timeout_secs": {
+        "type": "int",
+        "min": SESSION_TIMEOUT_MIN,
+        "max": SESSION_TIMEOUT_MAX,
+        "allow_auto": True,
+    },
     # Range shared with the load-time clamp in config/loader_builders.py — one constant
     # pair, so the write gate and the load path cannot drift.
     "session.autocompact_pct": {

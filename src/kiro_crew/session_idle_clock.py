@@ -94,6 +94,32 @@ def idle_limit(session: object, timeout_secs: int, automated_timeout_secs: int) 
     return timeout_secs
 
 
+#: ``session.timeout_secs`` on a machine with 16 GiB of memory or less when it is
+#: ``"auto"``: an idle chat there gives its runtime back after 15 minutes.
+SMALL_HOST_SESSION_TIMEOUT_SECS = 900
+#: ``session.timeout_secs`` elsewhere when it is ``"auto"``.
+LARGE_HOST_SESSION_TIMEOUT_SECS = 3600
+
+
+def session_timeout_secs(raw: object) -> int:
+    """The idle timeout ``session.timeout_secs`` stands for on this machine, in seconds.
+
+    A stored whole number (``0`` included, which turns the sweep off) is the
+    owner's and is returned as it is. ``"auto"``, the shipped value, and anything
+    else that is not one pick by machine size: :data:`SMALL_HOST_SESSION_TIMEOUT_SECS`
+    on a ``small_memory_host``, :data:`LARGE_HOST_SESSION_TIMEOUT_SECS` elsewhere.
+    Read at use, so a test can patch the machine size.
+    """
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    # Imported at call time: keeps the embedding runtime out of the session import.
+    from kiro_crew.embeddings_settings import small_memory_host
+
+    return (
+        SMALL_HOST_SESSION_TIMEOUT_SECS if small_memory_host() else LARGE_HOST_SESSION_TIMEOUT_SECS
+    )
+
+
 _NAMED_KEPT = 10  # keys the summary names; each kept one also has its own INFO line
 
 

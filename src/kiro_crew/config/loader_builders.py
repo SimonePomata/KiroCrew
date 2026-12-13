@@ -497,7 +497,8 @@ def _session_start_concurrency(
     A ``SectionReader.read`` coercer, so its bounds are the read's and a stored value
     they change is logged: ``agent.session_start_concurrency`` reads with ``1, 64``,
     ``agent.cold_start_concurrency`` and ``agent.runtime_spawn_concurrency`` with
-    ``1, 32``. Anything that is neither (a bool, a non-integral float, a non-numeric
+    ``1, 32``, and ``session.timeout_secs`` (an idle timeout, not a width) with the
+    session timeout range. Anything that is neither (a bool, a non-integral float, a non-numeric
     string) falls back to *default*, the field's ``"auto"``, as a junk value of any
     other int knob falls back to its default.
     """
@@ -1167,15 +1168,12 @@ def _load_background_hold_secs(section: _sections.SectionReader) -> int:
 def _build_session_config(session_data: dict) -> SessionConfig:
     section = _sections.SectionReader(SessionConfig, session_data)
     return SessionConfig(
-        # The only field in this group whose site had no `_safe_int` at all, so
-        # it is added here for consistency -- but NOT because the type was
-        # unhandled. Verified: on the base revision a hand-edited `"abc"` or
-        # `true` already loaded as the 3600 default, because
-        # `_validate_config_data` runs over the raw dict before section
-        # extraction and owns type handling. What was missing for this field, as
-        # for the other ten, is the RANGE: an int of 999999999 loaded verbatim.
+        # ``"auto"`` or a stored number clamped to the session range, so an int of
+        # 999999999 does not load verbatim. Junk (``"abc"``, ``true``) loads as
+        # ``"auto"``. The number ``"auto"`` stands for is picked by machine size
+        # only at use (``session_idle_clock.session_timeout_secs``).
         timeout_secs=section.read(
-            "timeout_secs", _safe_int, SESSION_TIMEOUT_MIN, SESSION_TIMEOUT_MAX
+            "timeout_secs", _session_start_concurrency, SESSION_TIMEOUT_MIN, SESSION_TIMEOUT_MAX
         ),
         automated_idle_timeout_secs=section.read(
             "automated_idle_timeout_secs", _safe_int, SESSION_TIMEOUT_MIN, SESSION_TIMEOUT_MAX

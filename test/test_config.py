@@ -17,7 +17,7 @@ class TestKiroCrewConfig:
         cfg = KiroCrewConfig()
         assert cfg.agent.approval_mode == "auto"
         assert cfg.agent.streaming is True
-        assert cfg.session.timeout_secs == 3600
+        assert cfg.session.timeout_secs == "auto"
 
     def test_load_missing_file(self, tmp_path, monkeypatch):
         monkeypatch.setenv("KIROCREW_HOME", str(tmp_path / "empty"))

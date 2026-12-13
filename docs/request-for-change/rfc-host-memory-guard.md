@@ -203,7 +203,14 @@ Goals:
 1. At critical host memory, free memory by stopping Crew's own heaviest
    non-gateway tree, tests first, before a swapless host thrashes.
 2. Never stop the gateway, a session host, an MCP server, or any process
-   outside Crew's session trees.
+   outside Crew's session trees. One exception, decided by the repository owner
+   on 2026-12-10 (`rfc-small-machine-footprint.md` section 3.4): at the
+   `critical` posture, the runtime of one idle chat may be ended per notifier
+   sample, the one idle longest first. Idle means no turn running, no sub-agents
+   or workers, no live process the chat started, not a Bot's own chat and not
+   started in the last minute. It is ended through the session's own idle end
+   path, never through the guard's kill: the transcript stays and the next
+   message resumes the chat on a new runtime.
 3. Every stop is visible: a log line, a chat notice in the owning chat, and an
    event on the bound work item that wakes the conductor.
 4. The conductor sees the host's memory and disk and its own workers' share,

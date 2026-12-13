@@ -317,6 +317,35 @@ describe('KiroCrewCfgTab — numeric rows', () => {
     await waitFor(() => expect(container.querySelector('.text-ok')).not.toBeNull())
   })
 
+  it('shows "auto" as an empty box and keeps it until a number is typed', async () => {
+    const auto = { ...clone(), session: { ...CFG.session, timeout_secs: 'auto' } } as unknown as typeof CFG
+    seed(auto, auto)
+    await renderTab()
+
+    const input = num('Session Timeout')
+    expect(input.value).toBe('')
+    expect(input.placeholder).toBe('auto')
+    // Leaving the box empty is not a change: "auto" stays and nothing is saved.
+    fireEvent.blur(input)
+    expect(vi.mocked(api).patchConfig).not.toHaveBeenCalled()
+
+    fireEvent.change(input, { target: { value: '1800' } })
+    fireEvent.blur(input)
+    await waitFor(() => {
+      expect(vi.mocked(api).patchConfig).toHaveBeenCalledWith('session.timeout_secs', 1800)
+    })
+  })
+
+  it('never saves "auto" from an empty box', async () => {
+    // Junk typed into a number box reads as empty, so empty stays an error.
+    await renderTab()
+    const input = num('Session Timeout')
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.blur(input)
+    expect(screen.getByText('invalid')).toBeInTheDocument()
+    expect(vi.mocked(api).patchConfig).not.toHaveBeenCalled()
+  })
+
   it('commits on Enter as well as blur', async () => {
     const updated = clone()
     updated.session.pool_ttl_secs = 900
