@@ -587,6 +587,17 @@ class AutoNudgeService:
         #: the watch state would put it outside the store's identity-gated read
         #: path -- exactly what ``ledger_wake.wake_brief`` keeps out of there.
         self._pending_monitor_wake: dict[str, str] = {}
+        #: Loops that are NOT work-ledger watches which a worker's report pulled
+        #: forward (``conductor_wake.other_loop_id``), each with the board to read.
+        #: The loop's next tick reads that ledger before its own gate
+        #: (``firing._reads_reports_for_push``) and takes the mark.
+        self._report_pushes: dict[str, str] = {}
+        #: The ``[work-ledger wake]`` briefs such a tick owes its delivered turn.
+        #: Kept apart from ``_pending_monitor_wake`` on purpose: a claim there grants
+        #: a pull-request watch its post-wake follow-up tick, which would spend a
+        #: second turn without reading the pull request. Released where that claim
+        #: is: on delivery, on a cancelled cycle, and with the loop.
+        self._report_push_briefs: dict[str, str] = {}
         #: A quiet-streak floor tick that has decided to deliver but not yet
         #: delivered. Same shape and same reason as the wake claim above: the charge
         #: belongs at the single point delivery is confirmed, never at the decision.
@@ -1216,6 +1227,24 @@ class AutoNudgeService:
         """
         return self._pending_monitor_wake.get(loop_id, "")
 
+    def note_report_push(self, loop_id: str, board: str) -> None:
+        """Make *loop_id*'s next tick read *board*'s work ledger first.
+
+        Called by ``conductor_wake`` when a worker's report pulls forward a loop that
+        is not a work-ledger watch. CALL ON THE EVENT LOOP. A loop that is gone
+        records nothing.
+        """
+        if loop_id in self._loops and board:
+            self._report_pushes[loop_id] = board
+
+    def pending_report_briefs(self, loop_id: str) -> str:
+        """The ``[work-ledger wake]`` briefs a report push owes *loop_id*, or ``""``.
+
+        A read, as :meth:`pending_wake_briefs` is: the text stays owed until the
+        turn carrying it is delivered.
+        """
+        return self._report_push_briefs.get(loop_id, "")
+
     async def _write_monitor_snapshot_locked(
         self,
         payload: dict | None = None,
@@ -1456,6 +1485,7 @@ class AutoNudgeService:
     _extend_for_open_ledger = _firing._extend_for_open_ledger
     _holds_for_person_wait = _firing._holds_for_person_wait
     _pull_remote_reports = _firing._pull_remote_reports
+    _reads_reports_for_push = _firing._reads_reports_for_push
     _run_fire_cycle = _firing._run_fire_cycle
     _settle_fire_cycle = _firing._settle_fire_cycle
     _finish_fire_cycle = _firing._finish_fire_cycle

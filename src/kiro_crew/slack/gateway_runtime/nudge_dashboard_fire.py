@@ -696,22 +696,27 @@ async def _start_dashboard_wake_turn(
 def _work_ledger_wake_loop(
     self: GatewayOrchestrator, loop: NudgeLoop, wake_message: str | None
 ) -> bool:
-    """Whether *loop* is a GATED work-ledger watch delivering its own wake.
+    """Whether *loop* delivers work-ledger news this cycle.
 
-    The one loop shape the two paths below are for. A structured monitor
-    (``wake_message is not None``) composes its own envelope through its
-    controller and needs neither; a plain prompt loop has no probe and so no
-    news of its own to carry; a gated watch on some other subject gets its text
-    from that subject's probe and is not this module's to reshape.
+    A GATED work-ledger watch delivering its own wake, or any other prompt loop a
+    worker's report pulled forward that owes that report's briefs
+    (``firing._reads_reports_for_push``): a conductor whose one loop watches a pull
+    request. A structured monitor (``wake_message is not None``) composes its own
+    envelope through its controller and needs neither; a gated watch on some other
+    subject gets its own text from that subject's probe and is not this module's to
+    reshape.
     """
     if wake_message is not None:
         return False
     monitor = getattr(loop, "monitor", None)
-    if monitor is None or not getattr(loop, "gate", False):
-        return False
-    from kiro_crew import probes
+    if monitor is not None and getattr(loop, "gate", False):
+        from kiro_crew import probes
 
-    return str(getattr(monitor, "kind", "")) == probes.WORK_LEDGER
+        if str(getattr(monitor, "kind", "")) == probes.WORK_LEDGER:
+            return True
+    reader = getattr(self.autonudge_svc, "pending_report_briefs", None)
+    briefs = reader(loop.id) if callable(reader) else ""
+    return isinstance(briefs, str) and bool(briefs)
 
 
 async def _work_ledger_wake_text(self: GatewayOrchestrator, loop: NudgeLoop) -> str:
@@ -751,7 +756,14 @@ async def _work_ledger_wake_text(self: GatewayOrchestrator, loop: NudgeLoop) -> 
     service = self.autonudge_svc
     if service is None:
         return ""
-    reader = getattr(service, "pending_wake_briefs", None)
+    from kiro_crew import probes
+
+    # A loop that is not a ledger watch carries a report push's briefs, never the
+    # owed wake of its own subject's probe.
+    ledger_watch = str(getattr(getattr(loop, "monitor", None), "kind", "")) == probes.WORK_LEDGER
+    reader = getattr(
+        service, "pending_wake_briefs" if ledger_watch else "pending_report_briefs", None
+    )
     briefs = str(reader(loop.id)) if callable(reader) else ""
     if not briefs:
         return ""

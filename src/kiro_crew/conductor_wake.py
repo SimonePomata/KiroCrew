@@ -68,7 +68,8 @@ either (:mod:`kiro_crew.crew_log.bus` says why), so this module never retries: t
 is the fallback, and a push is only ever an early one.
 
 ONE SUBSCRIPTION PER WATCHED BOARD. Each board whose conductor has an active work-ledger
-loop gets its own keyed subscription, ``(slot, <board>, "work")``, joined with
+loop, or failing that another prompt loop (:func:`report_loop_id`), gets its own keyed
+subscription, ``(slot, <board>, "work")``, joined with
 ``baseline=True`` (:func:`_join`): the bus hands it the board as it stands, then only
 newer revisions. That baseline is the board's first sight, so the first report after a
 restart or a loop just armed is diffed against the board as it stood. The
@@ -111,8 +112,8 @@ class _Registry:
     the bus subscriber schedules there. That is what lets it consult the loop table
     without a lock of its own and keep its bound honest.
 
-    THE BOUND. A board is retained only while its conductor has an active work-ledger
-    loop (:func:`work_ledger_loop_id`). An event for a board nobody is watching is read
+    THE BOUND. A board is retained only while its conductor has a loop a report can
+    pull forward (:func:`report_loop_id`). An event for a board nobody is watching is read
     and dropped, and every observation and every subscription sync ends with a sweep
     (:meth:`sweep`) that drops each retained board whose loop has since ended -- a
     conductor whose last ``close`` was folded while its loop still ran, and whose loop
@@ -382,8 +383,8 @@ def _read_board(board: str) -> "tuple[bool, Any]":
 
 
 def _watched(svc: Any) -> "Callable[[str], bool]":
-    """The sweep predicate: whether *board*'s conductor has an active work-ledger loop."""
-    return lambda board: bool(work_ledger_loop_id(svc, board))
+    """The sweep predicate: whether *board*'s conductor has a loop a report can pull."""
+    return lambda board: bool(report_loop_id(svc, board))
 
 
 async def _observe_board(
@@ -395,7 +396,7 @@ async def _observe_board(
 ) -> None:
     """Fold *board*'s latest stamps into the registry and fire for what moved.
 
-    ON THE EVENT LOOP. A board whose conductor has no active work-ledger loop is dropped
+    ON THE EVENT LOOP. A board whose conductor has no loop a report can pull is dropped
     from the registry and its subscription disposed rather than recorded -- nothing can be
     fired for it -- and every other retained board is swept against the loop table at the
     same time, which is what keeps the registry at the size of the live loop table
@@ -432,7 +433,7 @@ async def _observe_board(
     fires, so the push a report causes already knows who else can still report.
     """
     _registry.sweep(_watched(svc))
-    if not work_ledger_loop_id(svc, board):
+    if not report_loop_id(svc, board):
         _drop(board)
         return
     if items is None:
@@ -466,8 +467,8 @@ class _Subscriptions:
     """Per watched board, the disposer of its keyed bus subscription.
 
     LOOP-CONFINED, like :class:`_Registry`, and bounded by the same predicate: a board
-    holds a subscription only while its conductor has an active work-ledger loop
-    (:func:`work_ledger_loop_id`). ``joining`` holds the boards whose subscribe is in
+    holds a subscription only while its conductor has a loop a report can pull forward
+    (:func:`report_loop_id`). ``joining`` holds the boards whose subscribe is in
     flight -- the baseline read is file I/O, so it runs off the loop -- and
     ``generation`` is bumped by :func:`dispose_all`, so a join that completes after the
     service stopped disposes what it got instead of keeping it.
@@ -483,7 +484,7 @@ _subscriptions = _Subscriptions()
 
 
 def _watched_boards(svc: Any) -> "set[str]":
-    """Every board whose conductor has an active work-ledger loop on *svc*. ON THE LOOP."""
+    """Every board whose conductor has a loop a report can pull on *svc*. ON THE LOOP."""
     lister = getattr(svc, "list_all", None)
     if not callable(lister):
         return set()
@@ -492,7 +493,7 @@ def _watched_boards(svc: Any) -> "set[str]":
     except Exception:  # pragma: no cover - a loop-table read must not fail a trigger
         return set()
     boards = {str(getattr(loop, "slot_key", "") or "") for loop in loops}
-    return {board for board in boards if board and work_ledger_loop_id(svc, board)}
+    return {board for board in boards if board and report_loop_id(svc, board)}
 
 
 def _drop(board: str) -> None:
@@ -504,7 +505,7 @@ def _drop(board: str) -> None:
 
 
 def sync_subscriptions(svc: Any) -> None:
-    """Make the bus subscriptions match *svc*'s active work-ledger loops.
+    """Make the bus subscriptions match the loops a report can pull on *svc*.
 
     ON THE EVENT LOOP, and cheap: one walk of the loop table. A board whose loop ended
     is disposed at once; a board whose loop is new gets a join task (:func:`_join`),
@@ -577,7 +578,7 @@ async def _join(svc: Any, board: str, generation: int) -> None:
     if (
         generation != _subscriptions.generation
         or board in _subscriptions.live
-        or not work_ledger_loop_id(svc, board)
+        or not report_loop_id(svc, board)
     ):
         dispose()
         return
@@ -940,6 +941,56 @@ def work_ledger_loop_id(svc: Any, conductor_slot_key: str) -> str:
     return str(getattr(loop, "id", "") or "")
 
 
+def other_loop_id(svc: Any, conductor_slot_key: str) -> str:
+    """The id of *conductor_slot_key*'s ACTIVE prompt loop that is NOT a work-ledger watch.
+
+    CALL ON THE EVENT LOOP, for the reason :func:`work_ledger_loop_id` gives.
+
+    A session holds one loop, so a conductor that armed an hourly ``monitor_start`` on a
+    pull request has no work-ledger watch and never gets one: the bind leaves its active
+    loop alone and its own ``monitor_start watch="work-ledger"`` is refused beside it.
+    That loop is the one a report can still pull forward, and the tick it arms reads the
+    ledger before the loop's own gate (``firing._reads_reports_for_push``).
+
+    ``""`` for a structured monitor (``monitor_watch``): its tick runs its controller
+    and has no prompt for the ledger's news to ride. ``""`` for a monitor record this
+    gateway cannot interpret, as :func:`work_ledger_loop_id` refuses one.
+    """
+    if svc is None or not conductor_slot_key:
+        return ""
+    getter = getattr(svc, "get_by_slot", None)
+    if not callable(getter):
+        return ""
+    try:
+        loop = getter(conductor_slot_key)
+    except Exception:  # pragma: no cover - a loop-table read must not fail a trigger
+        logger.debug("conductor wake: loop lookup failed for %s", conductor_slot_key)
+        return ""
+    if loop is None or not getattr(loop, "active", False):
+        return ""
+    monitor = getattr(loop, "monitor", None)
+    if monitor is not None:
+        from kiro_crew import probes
+        from kiro_crew.monitoring.models import MONITOR_STATE_VERSION
+
+        if not getattr(loop, "gate", False) or getattr(monitor, "version", None) != (
+            MONITOR_STATE_VERSION
+        ):
+            return ""
+        if str(getattr(monitor, "kind", "")) == probes.WORK_LEDGER:
+            return ""
+    return str(getattr(loop, "id", "") or "")
+
+
+def report_loop_id(svc: Any, conductor_slot_key: str) -> str:
+    """The loop a worker's report pulls forward on *conductor_slot_key*, or ``""``.
+
+    Its work-ledger watch when it holds one, else its other prompt loop
+    (:func:`other_loop_id`). ON THE EVENT LOOP.
+    """
+    return work_ledger_loop_id(svc, conductor_slot_key) or other_loop_id(svc, conductor_slot_key)
+
+
 async def _fire(svc: Any, conductor_slot_key: str, item_id: str = "") -> str:
     """Fire *conductor_slot_key*'s work-ledger loop for *item_id*. The loop id, or ``""``.
 
@@ -959,10 +1010,31 @@ async def _fire(svc: Any, conductor_slot_key: str, item_id: str = "") -> str:
     that either cannot or must not run now, and the scheduled tick reads the same ledger
     a cadence later -- so there is nothing for a caller to do about one, and a louder
     level would report the fallback working as a failure.
+
+    A conductor with no work-ledger watch has its OTHER prompt loop pulled forward
+    instead (:func:`other_loop_id`), except for a host posture change
+    (:data:`POSTURE_ITEM`), which is no worker's report. The service is told first
+    (``note_report_push``), so the tick reads the ledger with the work-ledger probe and
+    delivers its ``[work-ledger wake]`` briefs ahead of that loop's own gate. Every
+    bound above applies unchanged: the per-item budget, the batch window, and in the
+    tick the cycle cap, the runtime budget and the approval stall. The mark stays until
+    a tick of that loop runs, so a push refused here (a capped item, a loop mid-fire)
+    is still read by that loop's next tick, as a work-ledger watch's scheduled tick
+    reads it; ticks with no mark read only their own subject.
     """
     loop_id = work_ledger_loop_id(svc, conductor_slot_key)
+    borrowed = False
+    if not loop_id and item_id != POSTURE_ITEM:
+        loop_id = other_loop_id(svc, conductor_slot_key)
+        borrowed = bool(loop_id)
     if not loop_id:
         return ""
+    if borrowed:
+        # Before the budget check: a capped item's report is then read by the loop's
+        # next scheduled tick, as a work-ledger watch's scheduled tick reads it.
+        note = getattr(svc, "note_report_push", None)
+        if callable(note):
+            note(loop_id, conductor_slot_key)
     if not _admit(svc, loop_id, item_id, time.time()):
         return ""
     window = wake_batch_secs()
@@ -1049,7 +1121,11 @@ POSTURE_ITEM = "_host_posture"
 
 
 async def _fire_watched(svc: Any, item_id: str) -> "list[str]":
-    """Fire every watched board's work-ledger loop for *item_id*. ON THE LOOP."""
+    """Fire every watched board's work-ledger loop for *item_id*. ON THE LOOP.
+
+    Work-ledger loops only: a host posture change is no worker's report, so a
+    conductor's pull-request loop is left on its own schedule.
+    """
     fired = []
     for board in sorted(_watched_boards(svc)):
         loop_id = await _fire(svc, board, item_id)
@@ -1062,7 +1138,7 @@ def wake_for_posture_change() -> "Any | None":
     """Pull every watching conductor's work-ledger tick forward: the host posture changed.
 
     The third trigger (rfc-host-memory-guard.md §5.2). Only boards with an active
-    work-ledger loop are pulled (:func:`_watched_boards`). The tick's probe reads the
+    work-ledger loop are pulled (:func:`_fire_watched`). The tick's probe reads the
     live posture and wakes once per level change, so this moves a deadline and decides
     nothing. Callable from any thread; returns the scheduled future or ``None``. Never
     raises.

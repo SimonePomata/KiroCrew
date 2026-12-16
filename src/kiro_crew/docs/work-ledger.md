@@ -258,7 +258,15 @@ remote-dispatch report does not carry it to the hub's board yet.
 
 **A report is the only thing that wakes a conductor.** `blocked`, `question`
 and `done` (and `reply`, while `work_ledger.remote_dispatch` is on) pull its
-`work-ledger` loop forward to within seconds. `progress`
+`work-ledger` loop forward to within seconds. A conductor whose one loop
+watches something else, such as an hourly `monitor_start` on a pull request,
+cannot arm a `work-ledger` loop beside it (a session holds one loop), so the
+report pulls that loop forward instead: the turn opens with the same
+`[work-ledger wake]` line, the item's budget of pull-forwards and the batch
+window still apply, and the loop keeps its own schedule and its own subject
+check for every other tick. The bind reply says so
+(`patrol=existing (active-other-watch)`). A structured `monitor_watch` is the
+exception: a report cannot wake it. `progress`
 does not, which is what makes a pause cheap: a worker that stops to wait reports
 `progress` and its conductor spends no turn hearing it. A worker turn that ends
 having reported nothing wakes nobody, and neither does a worker's session

@@ -34,6 +34,7 @@ from kiro_crew.autonudge_service.gate import (
     _note_ledger_wake,
     _record_delivered_reading,
     _record_delivered_revision,
+    _with_owed_wake,
 )
 from kiro_crew.autonudge_service.memory_hold import holds_for_critical_memory
 from kiro_crew.autonudge_service.model import (
@@ -345,7 +346,11 @@ async def _run_timer_callback(self: AutoNudgeService, loop: NudgeLoop) -> None:
     # escape would kill the timer task and leave the loop active with nothing to
     # wake it; skipping the tick would mute a gate that raises every time.
     try:
-        tick_is_quiet = await self._monitor_tick_is_quiet(loop)
+        # A worker's report on a conductor whose loop watches something else fires
+        # here without that loop's gate (:func:`_reads_reports_for_push`).
+        tick_is_quiet = not await self._reads_reports_for_push(
+            loop
+        ) and await self._monitor_tick_is_quiet(loop)
     except Exception:  # noqa: BLE001 - an escape here would kill the timer
         logger.exception(
             "AutoNudge: probe gate failed for loop %s -- treating the tick "
@@ -599,6 +604,15 @@ async def _settle_fire_cycle(
     claimed_briefs = self._pending_monitor_wake.pop(loop.id, "")
     claimed_floor = loop.id in self._pending_floor_tick
     self._pending_floor_tick.discard(loop.id)
+    # Worker reports a push owed a loop that is not a ledger watch. Released only on
+    # delivery: a refused fire keeps them for the retry, which delivers them ahead of
+    # the gate (:func:`_reads_reports_for_push`) and so needs no follow-up allowance.
+    claimed_report = bool(self._report_push_briefs.get(loop.id))
+    if delivered:
+        self._report_push_briefs.pop(loop.id, None)
+    # The deadline a delivered report turn keeps: it is news about the ledger, so the
+    # loop's own subject is still due when it was.
+    report_due = loop.next_due_ts if claimed_report else 0.0
     if claimed_wake and loop.monitor is not None:
         # Delivery is settled either way now -- landed or refused -- so the doubt
         # the wake carried across the fire is discharged here. A debounced write
@@ -611,8 +625,11 @@ async def _settle_fire_cycle(
         # already deduped the observation, so the next tick would judge it quiet
         # and lose the wake. One gate-free tick makes it retry the delivery; set,
         # not incremented, so a callback that always refuses gains no unbounded
-        # bypass.
-        loop.monitor.followup_ticks = _WAKE_FOLLOWUP_TICKS
+        # bypass. Not for a refused report turn alone: its retry skips the gate
+        # anyway, and an unspent allowance would buy the next scheduled tick a
+        # turn without reading the loop's own subject.
+        if claimed_wake or claimed_floor or not claimed_report:
+            loop.monitor.followup_ticks = _WAKE_FOLLOWUP_TICKS
         if claimed_wake:
             # Keep the wake owed, with its text: the retry skips the probe, so the
             # briefs cannot be rebuilt, and without the claim the delivered wake
@@ -768,8 +785,10 @@ async def _settle_fire_cycle(
         self._arm_timer(loop, delay=backoff)
         return
     # Delivered — the failure streak and the turn accounting were already
-    # recorded above, before the terminal settlement could re-raise past them.
-    loop.next_due_ts = 0.0
+    # recorded above, before the terminal settlement could re-raise past them. A
+    # report turn keeps a deadline still ahead, so reports arriving more often than
+    # the loop's interval never postpone the loop's own check.
+    loop.next_due_ts = report_due if report_due > time.time() else 0.0
     # The claim and the count it stands in for must never both be on disk, or a restart
     # charges twice. A settlement that re-raised above leaves it: that turn DID go out.
     self._store.delivering_claim.pop(loop.id, None)
@@ -917,6 +936,61 @@ async def _pull_remote_reports(self: AutoNudgeService, loop: NudgeLoop) -> None:
         if held:
             self._firing.discard(loop.id)
             self._pulled_forward.discard(loop.id)
+
+
+#: The dedupe identity suffix of the ledger read a report push buys a loop that is not
+#: a work-ledger watch. Stable for the life of the loop (``irq.poll``), and apart from
+#: the loop's own subject's identity, so the two dedupe memories never mix.
+_REPORT_READ_IDENTITY = "work-ledger-reports"
+
+
+def _poll_reports(svc: AutoNudgeService, loop_id: str, board: str) -> Any:
+    """One work-ledger probe read of *board* for *loop_id*. Blocking: call off-loop."""
+    import json
+
+    from kiro_crew import irq
+
+    probe = probes.build(
+        probes.WORK_LEDGER,
+        worker_running=svc._worker_running,
+        worker_closed=svc._worker_closed,
+        worker_looping=svc._worker_looping,
+        worker_loop_held=svc._worker_loop_held,
+        worker_background=svc._worker_background,
+    )
+    if probe is None:
+        return None
+    return irq.poll(f"{loop_id}:{_REPORT_READ_IDENTITY}", json.dumps({"conductor": board}), probe)
+
+
+async def _reads_reports_for_push(self: AutoNudgeService, loop: NudgeLoop) -> bool:
+    """Whether this tick delivers worker reports on a loop that is not a ledger watch.
+
+    A conductor whose one loop watches something else (an hourly ``monitor_start`` on
+    a pull request) is pulled forward by its workers' reports too
+    (``conductor_wake.other_loop_id``), which leaves a mark naming the board. The tick
+    that finds the mark takes it and reads the ledger with the work-ledger probe; a
+    WAKE owes the turn its ``[work-ledger wake]`` briefs, and the tick then fires
+    without the loop's own gate, which would answer quiet for a pull request that did
+    not move. Any other answer (quiet, a blind read, a finished board) leaves the tick
+    to that gate, exactly as a scheduled tick.
+
+    Briefs a refused fire left owed are delivered the same way. Called after every
+    bound and hold in :func:`_run_timer_callback`, so the cycle cap, the runtime budget
+    and the approval stall stop a report push as they stop any tick.
+    """
+    board = self._report_pushes.pop(loop.id, "")
+    if board and not self._observes_work_ledger(loop):
+        verdict = await asyncio.get_running_loop().run_in_executor(
+            None, _poll_reports, self, loop.id, board
+        )
+        from kiro_crew import irq
+
+        if verdict is not None and verdict.outcome is irq.Outcome.WAKE and verdict.body:
+            self._report_push_briefs[loop.id] = _with_owed_wake(
+                self._report_push_briefs.get(loop.id, ""), str(verdict.body)
+            )
+    return bool(self._report_push_briefs.get(loop.id))
 
 
 async def _holds_for_person_wait(self: AutoNudgeService, loop: NudgeLoop) -> bool:

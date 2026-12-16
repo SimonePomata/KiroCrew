@@ -321,12 +321,34 @@ async def test_a_system_stopped_default_patrol_is_rearmed_on_bind(svc, audits):
 
 
 @pytest.mark.asyncio
-async def test_an_active_loop_that_watches_something_else_gets_the_note(svc, audits):
+async def test_an_active_loop_that_watches_something_else_is_told_reports_wake_it(svc, audits):
+    """A slot holds one loop, so the arm-yourself note would ask for a refused arm.
+
+    The report pulls that loop forward instead, and the note says so.
+    """
     item_id = await _setup()
     svc.loops[CONDUCTOR] = SimpleNamespace(id="pr", slot_key=CONDUCTOR, active=True, watch="")
     body = await _bind(item_id, WORKER)
 
     assert body["patrol"] == conductor_patrol.EXISTING
+    assert body["patrol_reason"] == conductor_patrol.REASON_ACTIVE_OTHER
+    assert body["patrol_note"] == conductor_patrol.OTHER_LOOP_NOTE
+    assert "monitor_start" not in body["patrol_note"]
+
+
+@pytest.mark.asyncio
+async def test_an_active_structured_watch_keeps_the_arm_yourself_note(svc, audits):
+    """A ``monitor_watch`` (a monitor with no ``gate``) has no prompt a report can ride."""
+    from kiro_crew.monitoring.models import MONITOR_STATE_VERSION
+
+    item_id = await _setup()
+    monitor = SimpleNamespace(kind="gh-pr", version=MONITOR_STATE_VERSION)
+    svc.loops[CONDUCTOR] = SimpleNamespace(
+        id="watch", slot_key=CONDUCTOR, active=True, gate=False, monitor=monitor
+    )
+    body = await _bind(item_id, WORKER)
+
+    assert body["patrol_reason"] == conductor_patrol.REASON_ACTIVE_OTHER
     assert body["patrol_note"] == conductor_patrol.ARM_YOURSELF_NOTE
 
 

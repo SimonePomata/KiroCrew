@@ -116,6 +116,11 @@ subject, or a stand-down after repeated cycles that never got a model session
 (`session_start_failures`) — is replaced by the new one; a loop you paused or
 stopped yourself is preserved.
 
+A conductor whose one loop watches something else still hears its workers: a
+`done`, `blocked` or `question` report pulls that loop forward with a
+`[work-ledger wake]` turn, and the loop's own schedule is unchanged
+([Work ledger](work-ledger.md)).
+
 When a gated loop's watched pull request merges or closes, the session gets one
 last turn that opens with the result (`[monitor finished] PR owner/repo#N merged
 at <ts>, head <sha>. This is the last wake; …`), and the loop stops after it.

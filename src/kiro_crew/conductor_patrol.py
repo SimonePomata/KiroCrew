@@ -308,6 +308,17 @@ ARM_YOURSELF_NOTE = (
     'watch="work-ledger" before you end this turn, or your workers\' reports go unread.'
 )
 
+#: Rides the reply instead when the conductor's one active loop watches something
+#: else (``active-other-watch``): a slot holds one loop, so a work-ledger watch could
+#: not be armed beside it, and a report pulls that loop forward instead
+#: (``conductor_wake.other_loop_id``).
+OTHER_LOOP_NOTE = (
+    "Your session's active loop stays as it is and also carries your workers' "
+    "reports: a done, blocked or question report pulls it forward with a "
+    "[work-ledger wake] naming the item. Its scheduled ticks still check only its "
+    "own subject, so a silent or stale worker shows when you read the ledger."
+)
+
 #: Rides the reply instead when the slot's loop was stopped and is kept
 #: (``user-stopped``): no re-arm may displace it, so an arm would only be refused.
 KEPT_STOP_NOTE = (
@@ -495,7 +506,28 @@ def patrol_note(
         return KEPT_STOP_NOTE if reason == REASON_USER_STOPPED else NO_LEDGER_NOTE
     if has_active_patrol(state, conductor_key):
         return None
+    if reason == REASON_ACTIVE_OTHER and _reports_wake_other_loop(conductor_key):
+        return OTHER_LOOP_NOTE
     return KEPT_STOP_NOTE if reason == REASON_USER_STOPPED else ARM_YOURSELF_NOTE
+
+
+def _reports_wake_other_loop(conductor_key: str) -> bool:
+    """Whether a worker's report pulls the conductor's active loop forward.
+
+    What ``conductor_wake.other_loop_id`` answers. False for a structured
+    ``monitor_watch``, whose tick has no prompt for the news, and for anything
+    unreadable, which keeps the arm-yourself note.
+    """
+    from kiro_crew import conductor_wake
+    from kiro_crew.autonudge import get_instance
+
+    # Keyed as the push is: the report names the conductor's board, and the wake
+    # looks the loop up by that key.
+    try:
+        return bool(conductor_wake.other_loop_id(get_instance(), conductor_key))
+    except Exception:  # noqa: BLE001 - a store read must not fail the caller
+        logger.debug("other-loop check failed for %s", conductor_key, exc_info=True)
+        return False
 
 
 def _refusal_reason(state: Any, slot: str, status: object) -> str:

@@ -81,7 +81,7 @@ async def holds_for_critical_memory(svc: AutoNudgeService, loop: NudgeLoop) -> b
     pushed = loop.id in svc._pushed_ticks
     # An owed wake already saw news (its push mark may be spent on a refused
     # delivery); firing.py owns the entry, so it is only read here.
-    owed = loop.id in svc._pending_monitor_wake
+    owed = loop.id in svc._pending_monitor_wake or loop.id in svc._report_push_briefs
     # A person's press and a pushed or owed wake run now. An inactive loop's tick
     # only settles it, and holding it would re-arm it forever.
     exempt = manual or pushed or owed or not loop.active

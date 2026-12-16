@@ -939,7 +939,7 @@ def notify_turn_complete(
     if loop.id in self._firing:
         self._rearm_pending.add(loop.id)
         return
-    if loop.id in self._pending_monitor_wake:
+    if loop.id in self._pending_monitor_wake or loop.id in self._report_push_briefs:
         # A wake this loop OWES (``_fire_dashboard_nudge`` declined the busy slot),
         # and that turn has just ended: retry now, or the wake waits out a whole
         # interval. Delay zero, not ``_arm_from_deadline``'s overdue beat, which
@@ -1045,6 +1045,7 @@ def _cancel_timer(
         if drop_claims:
             # No live timer, yet the cycle ends: a claim a deferral kept goes too.
             self._pending_monitor_wake.pop(loop_id, None)
+            self._report_push_briefs.pop(loop_id, None)
             self._pending_floor_tick.discard(loop_id)
         return
     # Closed-loop check FIRST: it needs no running loop of its own, so a dead timer is
@@ -1086,6 +1087,7 @@ def _cancel_timer(
     # briefs must not ride the loop's next fire: they would name items a turn
     # nobody delivered had observed.
     self._pending_monitor_wake.pop(loop_id, None)
+    self._report_push_briefs.pop(loop_id, None)
     self._pending_floor_tick.discard(loop_id)
 
 
