@@ -1,0 +1,2 @@
++1
+One allowlist pair in exfil_oauth._OAUTH_AUTHORIZATION_ENDPOINTS for the Bluebox consent endpoint (app.bluebox.ai /v1/oauth/authorize), taken from its RFC 8414 metadata, so the Bluebox registry entry can be connected. No new machinery.

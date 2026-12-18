@@ -85,6 +85,9 @@ EXPECTED_LAUNCH_REGISTRY = {
     # Figma's own hosted server admits the Kiro Agent engine's client, so it is
     # not vendor-pending; launch-gated until the manual gate checks its revoke surface.
     "figma",
+    # Bluebox by Dynatrace's hosted server (app.bluebox.ai/v1/mcp), with RFC 7591
+    # registration and PKCE; launch-gated until the manual gate, like TickTick.
+    "bluebox",
 }
 # Tier 3: the vendor admits OAuth clients from an allowlist or waitlist, so no
 # amount of local verification can pass the gate until Kiro is admitted. They
@@ -124,6 +127,7 @@ LAUNCH_GATED = {
     "quo",
     "slack",
     "figma",
+    "bluebox",
 } | VENDOR_APPROVAL_PENDING
 
 

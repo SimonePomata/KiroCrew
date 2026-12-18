@@ -227,6 +227,7 @@ _OAUTH_AUTHORIZATION_ENDPOINTS: frozenset[tuple[str, str]] = frozenset(
         ("airtable.com", "/oauth2/v1/authorize"),
         ("api.supabase.com", "/v1/oauth/authorize"),
         ("auth.prisma.io", "/authorize"),
+        ("app.bluebox.ai", "/v1/oauth/authorize"),
         ("backboard.railway.com", "/oauth/auth"),
         ("bindings.mcp.cloudflare.com", "/oauth/authorize"),
         ("huggingface.co", "/oauth/authorize"),
