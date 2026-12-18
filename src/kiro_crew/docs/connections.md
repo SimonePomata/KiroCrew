@@ -261,6 +261,57 @@ time entry with the hours in between, an activity and a comment, and writes it w
 is **Normal** or **Reads**. **Trust** and **YOLO** approve it without asking. A
 messaging-channel session asks only while `agent.approval_mode` is `"interactive"`.
 
+### Dynatrace: a hosted server per environment and a platform token
+
+Dynatrace hosts its
+[MCP server](https://docs.dynatrace.com/latest/intelligence/dynatrace-mcp)
+inside each Dynatrace SaaS environment, so every environment has its own URL:
+
+```text
+https://<environment-id>.apps.dynatrace.com/platform-reserved/mcp-gateway/v0.1/servers/dynatrace-mcp/mcp
+```
+
+A catalogue card carries one fixed URL per vendor, so Dynatrace has no card. Its
+authorization server, `sso.dynatrace.com`, also offers no dynamic client
+registration and accepts only a confidential OAuth client. Dynatrace recommends a
+platform token for MCP clients, and that is the route below.
+
+Before you connect it:
+
+- **The token acts as you.** Every tool call runs with the token's permissions,
+  within your own user permissions, and the data a tool returns goes to the agent's
+  model. A `.env` value also reaches the agent's shell, so the agent can call the
+  Dynatrace platform APIs with the token directly. Grant the token only the
+  permissions the tools you want need.
+- **Tool calls are billed in your environment.** LLM-based tools (Generate query,
+  Explain query, Operator) consume AI Units, other tools consume function calls, and
+  every DQL query the agent runs counts against your query consumption.
+- **Removing the server does not revoke the token.** Delete or disable it on
+  [My platform tokens](https://myaccount.dynatrace.com/platformTokens).
+
+To connect it:
+
+1. On [My platform tokens](https://myaccount.dynatrace.com/platformTokens), create a
+   [platform token](https://docs.dynatrace.com/latest/administer/tokens-and-oauth-clients/platform-tokens)
+   with `mcp-gateway:servers:read`, `mcp-gateway:servers:invoke` and the
+   permission each tool lists on the Dynatrace MCP server page, for example
+   `storage:buckets:read` and `storage:logs:read` to run log queries.
+2. Add `DT_PLATFORM_TOKEN=<your token>` to `~/.kiro/crew/.env`, then stop and start
+   the gateway ([Credentials](configuration.md#credentials)).
+3. On **MCP Servers**, choose **Add Custom**, paste this block with your environment
+   ID in the URL, and enable it:
+
+   ```json
+   { "mcpServers": { "dynatrace": {
+       "url": "https://<environment-id>.apps.dynatrace.com/platform-reserved/mcp-gateway/v0.1/servers/dynatrace-mcp/mcp",
+       "headers": { "Authorization": "Bearer ${env:DT_PLATFORM_TOKEN}" } } } }
+   ```
+
+4. Start a [cold session](#the-tools-appear-in-the-next-cold-session).
+
+Then ask in chat, for example: list the open problems of the last 24 hours, or
+write and run a DQL query for the error logs of one service.
+
 ## Credentials, and what Kiro Crew can see
 
 Who runs the OAuth chain depends on the backend and one preview:
