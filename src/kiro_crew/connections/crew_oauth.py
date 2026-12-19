@@ -74,7 +74,7 @@ _GOOGLE: dict[str, Any] = {
     "grant_by_project": True,
 }
 #: The visible DCR cards Crew can own; their endpoints come from discovery.
-DCR_SLUGS = frozenset({"atlassian", "notion", "linear", "stripe", "vercel", "gitlab", "ticktick"})
+DCR_SLUGS = frozenset({"atlassian", "notion", "linear", "stripe", "vercel", "gitlab", "ticktick", "bluebox"})
 
 #: Per-provider OAuth endpoints, fixed per vendor (not discovered via RFC 8414).
 #: ``revoke_form`` names the form fields of a POST revoke (``token`` is the refresh

@@ -86,7 +86,7 @@ EXPECTED_LAUNCH_REGISTRY = {
     # not vendor-pending; launch-gated until the manual gate checks its revoke surface.
     "figma",
     # Bluebox by Dynatrace's hosted server (app.bluebox.ai/v1/mcp), with RFC 7591
-    # registration and PKCE; launch-gated until the manual gate, like TickTick.
+    # registration and PKCE; launch gate walked on 2026-12-19 (sign-in, tools, revoke).
     "bluebox",
 }
 # Tier 3: the vendor admits OAuth clients from an allowlist or waitlist, so no
@@ -127,7 +127,6 @@ LAUNCH_GATED = {
     "quo",
     "slack",
     "figma",
-    "bluebox",
 } | VENDOR_APPROVAL_PENDING
 
 
